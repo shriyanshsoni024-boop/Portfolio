@@ -1,5 +1,9 @@
 import type { JSX } from "react";
-import { ScrollReveal } from "@/components/scroll-reveal";
+import {
+  ScrollReveal,
+  ScrollRevealGroup,
+  ScrollRevealGroupItem,
+} from "@/components/scroll-reveal";
 
 interface ExplorationArea {
   readonly number: string;
@@ -60,31 +64,45 @@ export function CurrentlyExploring(): JSX.Element {
             <span>// CURRENTLY EXPLORING</span>
             <span className="text-[11px] tracking-[0.2em] sm:text-xs">[06]</span>
           </div>
+        </ScrollReveal>
+
+        {/* Animated Editorial Divider */}
+        <ScrollReveal variant="divider" delay={100}>
           <div className="my-8 w-full border-t border-[#242424] sm:my-10" />
         </ScrollReveal>
 
         {/* Section Headline & Intro */}
-        <ScrollReveal delay={100} className="mb-10 sm:mb-12 md:mb-16">
-          <p className="font-mono text-xs uppercase tracking-[0.28em] text-[#8A8A8A] sm:text-sm">
-            AREAS OF CURIOSITY
-          </p>
-          <h2
-            id="currently-exploring-heading"
-            className="mt-3 text-3xl font-bold uppercase leading-[1.08] tracking-[-0.03em] text-[#F5F5F5] sm:text-4xl md:text-5xl lg:text-6xl"
-          >
-            LEARNING. BUILDING.
-            <br />
-            <span className="text-[#8A8A8A]">GOING DEEPER.</span>
-          </h2>
-          <p className="mt-4 max-w-2xl text-base font-light leading-relaxed text-[#8A8A8A] sm:text-lg">
-            Curiosity is the roadmap. These are the areas I&apos;m exploring right now.
-          </p>
-        </ScrollReveal>
+        <div className="mb-10 sm:mb-12 md:mb-16">
+          <ScrollReveal delay={80}>
+            <p className="font-mono text-xs uppercase tracking-[0.28em] text-[#8A8A8A] sm:text-sm">
+              AREAS OF CURIOSITY
+            </p>
+          </ScrollReveal>
+          <ScrollReveal variant="heading" delay={120}>
+            <h2
+              id="currently-exploring-heading"
+              className="mt-3 text-3xl font-bold uppercase leading-[1.08] tracking-[-0.03em] text-[#F5F5F5] sm:text-4xl md:text-5xl lg:text-6xl"
+            >
+              LEARNING. BUILDING.
+              <br />
+              <span className="text-[#8A8A8A]">GOING DEEPER.</span>
+            </h2>
+          </ScrollReveal>
+          <ScrollReveal delay={180}>
+            <p className="mt-4 max-w-2xl text-base font-light leading-relaxed text-[#8A8A8A] sm:text-lg">
+              Curiosity is the roadmap. These are the areas I&apos;m exploring right now.
+            </p>
+          </ScrollReveal>
+        </div>
 
-        {/* Numbered Editorial Grid */}
-        <div className="grid grid-cols-1 gap-px border border-[#242424] bg-[#242424] md:grid-cols-2 lg:grid-cols-3">
+        {/* Numbered Editorial Grid with Parent-Triggered Stagger */}
+        <ScrollRevealGroup
+          baseDelay={100}
+          step={70}
+          className="grid grid-cols-1 gap-px border border-[#242424] bg-[#242424] md:grid-cols-2 lg:grid-cols-3"
+        >
           {EXPLORATION_AREAS.map((area, idx) => (
-            <ScrollReveal key={area.number} delay={120 + idx * 40} className="h-full">
+            <ScrollRevealGroupItem key={area.number} index={idx} className="h-full">
               <div className="group flex h-full flex-col justify-between bg-[#0A0A0A] p-6 transition-all duration-300 hover:bg-[#121212]/70 sm:p-8 md:p-10">
                 <div>
                   {/* Number & Active Tag */}
@@ -111,9 +129,9 @@ export function CurrentlyExploring(): JSX.Element {
                   2ND YEAR · 2026
                 </div>
               </div>
-            </ScrollReveal>
+            </ScrollRevealGroupItem>
           ))}
-        </div>
+        </ScrollRevealGroup>
       </div>
     </section>
   );

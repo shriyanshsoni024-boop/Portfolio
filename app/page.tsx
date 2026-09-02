@@ -7,10 +7,14 @@ import { Journey } from "@/components/journey";
 import { CurrentlyExploring } from "@/components/currently-exploring";
 import { Contact } from "@/components/contact";
 import { Footer } from "@/components/footer";
+import { CustomCursor } from "@/components/custom-cursor";
+import { MagneticButton } from "@/components/magnetic-button";
+import { Marquee } from "@/components/marquee";
 
 export default function Home(): JSX.Element {
   return (
     <>
+      <CustomCursor />
       <Navbar />
       <div className="relative flex min-h-screen min-h-[100dvh] w-full flex-col justify-between bg-[#0A0A0A] text-[#F5F5F5]">
         {/* Top Editorial Status Bar */}
@@ -59,24 +63,28 @@ export default function Home(): JSX.Element {
 
               {/* Action Buttons */}
               <div className="animate-hero-actions flex flex-col gap-4 sm:flex-row sm:items-center md:col-span-5 md:justify-end">
-                <a
-                  href="#work"
-                  className="inline-flex w-full items-center justify-center border border-[#F5F5F5] bg-[#F5F5F5] px-6 py-3.5 font-mono text-xs font-medium uppercase tracking-[0.15em] text-[#0A0A0A] transition-all duration-200 hover:bg-transparent hover:text-[#F5F5F5] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5F5F5] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0A] sm:w-auto sm:px-8 sm:text-sm"
-                >
-                  EXPLORE WORK
-                </a>
-                <a
-                  href="https://github.com/shriyanshsoni024-boop"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="GitHub Profile (opens in new tab)"
-                  className="group inline-flex w-full items-center justify-center gap-1.5 border border-[#242424] bg-transparent px-6 py-3.5 font-mono text-xs font-medium uppercase tracking-[0.15em] text-[#F5F5F5] transition-all duration-200 hover:border-[#8A8A8A] hover:bg-[#141414] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8A8A8A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0A] sm:w-auto sm:px-8 sm:text-sm"
-                >
-                  <span>GITHUB</span>
-                  <span className="transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5">
-                    ↗
-                  </span>
-                </a>
+                <MagneticButton className="w-full sm:w-auto" isCta>
+                  <a
+                    href="#work"
+                    className="inline-flex w-full items-center justify-center border border-[#F5F5F5] bg-[#F5F5F5] px-6 py-3.5 font-mono text-xs font-medium uppercase tracking-[0.15em] text-[#0A0A0A] transition-all duration-200 hover:bg-transparent hover:text-[#F5F5F5] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5F5F5] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0A] sm:w-auto sm:px-8 sm:text-sm"
+                  >
+                    EXPLORE WORK
+                  </a>
+                </MagneticButton>
+                <MagneticButton className="w-full sm:w-auto" isCta>
+                  <a
+                    href="https://github.com/shriyanshsoni024-boop"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="GitHub Profile (opens in new tab)"
+                    className="group inline-flex w-full items-center justify-center gap-1.5 border border-[#242424] bg-transparent px-6 py-3.5 font-mono text-xs font-medium uppercase tracking-[0.15em] text-[#F5F5F5] transition-all duration-200 hover:border-[#8A8A8A] hover:bg-[#141414] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8A8A8A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0A] sm:w-auto sm:px-8 sm:text-sm"
+                  >
+                    <span>GITHUB</span>
+                    <span className="transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5">
+                      ↗
+                    </span>
+                  </a>
+                </MagneticButton>
               </div>
             </div>
           </section>
@@ -109,6 +117,7 @@ export default function Home(): JSX.Element {
       <About />
       <WhatIBuild />
       <SelectedWork />
+      <Marquee />
       <Journey />
       <CurrentlyExploring />
       <Contact />

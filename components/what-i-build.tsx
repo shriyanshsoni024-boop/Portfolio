@@ -1,5 +1,9 @@
 import type { JSX } from "react";
-import { ScrollReveal } from "@/components/scroll-reveal";
+import {
+  ScrollReveal,
+  ScrollRevealGroup,
+  ScrollRevealGroupItem,
+} from "@/components/scroll-reveal";
 
 interface BuildCategory {
   readonly number: string;
@@ -60,26 +64,38 @@ export function WhatIBuild(): JSX.Element {
             <span>// WHAT I BUILD</span>
             <span className="text-[11px] tracking-[0.2em] sm:text-xs">INDEX [03]</span>
           </div>
+        </ScrollReveal>
+
+        {/* Animated Editorial Divider */}
+        <ScrollReveal variant="divider" delay={100}>
           <div className="my-8 w-full border-t border-[#242424] sm:my-10" />
         </ScrollReveal>
 
         {/* Section Headline */}
-        <ScrollReveal delay={100} className="mb-10 sm:mb-12 md:mb-16">
-          <p className="font-mono text-xs uppercase tracking-[0.28em] text-[#8A8A8A] sm:text-sm">
-            AREAS OF FOCUS
-          </p>
-          <h2
-            id="what-i-build-heading"
-            className="mt-3 text-3xl font-bold uppercase leading-[1.08] tracking-[-0.03em] text-[#F5F5F5] sm:text-4xl md:text-5xl lg:text-6xl"
-          >
-            WHAT I BUILD
-          </h2>
-        </ScrollReveal>
+        <div className="mb-10 sm:mb-12 md:mb-16">
+          <ScrollReveal delay={80}>
+            <p className="font-mono text-xs uppercase tracking-[0.28em] text-[#8A8A8A] sm:text-sm">
+              AREAS OF FOCUS
+            </p>
+          </ScrollReveal>
+          <ScrollReveal variant="heading" delay={120}>
+            <h2
+              id="what-i-build-heading"
+              className="mt-3 text-3xl font-bold uppercase leading-[1.08] tracking-[-0.03em] text-[#F5F5F5] sm:text-4xl md:text-5xl lg:text-6xl"
+            >
+              WHAT I BUILD
+            </h2>
+          </ScrollReveal>
+        </div>
 
-        {/* Numbered Editorial List */}
-        <div className="divide-y divide-[#242424] border-y border-[#242424]">
+        {/* Numbered Editorial List with Parent-Triggered Stagger */}
+        <ScrollRevealGroup
+          baseDelay={100}
+          step={75}
+          className="divide-y divide-[#242424] border-y border-[#242424]"
+        >
           {BUILD_CATEGORIES.map((item, idx) => (
-            <ScrollReveal key={item.number} delay={120 + idx * 40}>
+            <ScrollRevealGroupItem key={item.number} index={idx}>
               <div className="group grid grid-cols-1 gap-3 py-6 transition-colors duration-200 hover:bg-[#121212]/40 sm:py-8 md:grid-cols-12 md:items-baseline md:gap-8 px-2 -mx-2 sm:px-4 sm:-mx-4">
                 {/* Number */}
                 <div className="font-mono text-xs uppercase tracking-[0.25em] text-[#8A8A8A] md:col-span-2">
@@ -100,9 +116,9 @@ export function WhatIBuild(): JSX.Element {
                   </p>
                 </div>
               </div>
-            </ScrollReveal>
+            </ScrollRevealGroupItem>
           ))}
-        </div>
+        </ScrollRevealGroup>
       </div>
     </section>
   );

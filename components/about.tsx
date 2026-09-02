@@ -15,13 +15,17 @@ export function About(): JSX.Element {
             <span>// ABOUT</span>
             <span className="text-[11px] tracking-[0.2em] sm:text-xs">INDEX [02]</span>
           </div>
+        </ScrollReveal>
+
+        {/* Animated Editorial Divider */}
+        <ScrollReveal variant="divider" delay={100}>
           <div className="my-8 w-full border-t border-[#242424] sm:my-10" />
         </ScrollReveal>
 
         {/* Main Editorial Content Grid */}
         <div className="grid grid-cols-1 gap-12 lg:grid-cols-12 lg:gap-16">
           {/* Left Column: Large Editorial Headline */}
-          <ScrollReveal delay={100} className="lg:col-span-7 xl:col-span-8">
+          <ScrollReveal variant="heading" delay={150} className="lg:col-span-7 xl:col-span-8">
             <h2
               id="about-heading"
               className="text-3xl font-bold uppercase leading-[1.08] tracking-[-0.03em] text-[#F5F5F5] sm:text-4xl md:text-5xl lg:text-6xl"
@@ -35,7 +39,7 @@ export function About(): JSX.Element {
           </ScrollReveal>
 
           {/* Right Column: Narrative & Grounded Pillars */}
-          <ScrollReveal delay={200} className="flex flex-col justify-between space-y-8 lg:col-span-5 xl:col-span-4">
+          <ScrollReveal delay={250} className="flex flex-col justify-between space-y-8 lg:col-span-5 xl:col-span-4">
             <div className="space-y-4">
               <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#8A8A8A] sm:text-sm">
                 THE MINDSET

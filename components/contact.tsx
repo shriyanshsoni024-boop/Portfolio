@@ -1,5 +1,9 @@
 import type { JSX } from "react";
-import { ScrollReveal } from "@/components/scroll-reveal";
+import {
+  ScrollReveal,
+  ScrollRevealGroup,
+  ScrollRevealGroupItem,
+} from "@/components/scroll-reveal";
 
 interface ContactChannel {
   readonly number: string;
@@ -10,8 +14,7 @@ interface ContactChannel {
 }
 
 /**
- * Editorial contact channels.
- * Replace placeholder values with your verified contact details when ready.
+ * Editorial contact channels with verified contact details.
  */
 const CONTACT_CHANNELS: readonly ContactChannel[] = [
   {
@@ -51,35 +54,48 @@ export function Contact(): JSX.Element {
             <span>// CONTACT</span>
             <span className="text-[11px] tracking-[0.2em] sm:text-xs">[07]</span>
           </div>
+        </ScrollReveal>
+
+        {/* Animated Editorial Divider */}
+        <ScrollReveal variant="divider" delay={100}>
           <div className="my-8 w-full border-t border-[#242424] sm:my-10" />
         </ScrollReveal>
 
         {/* Main Closing Statement */}
-        <ScrollReveal delay={100} className="mb-12 sm:mb-16 md:mb-20">
-          <p className="font-mono text-xs uppercase tracking-[0.28em] text-[#8A8A8A] sm:text-sm">
-            GET IN TOUCH
-          </p>
-          <h2
-            id="contact-heading"
-            className="mt-4 text-[clamp(2rem,7vw,7.5rem)] font-bold uppercase leading-[0.92] tracking-[-0.04em] text-[#F5F5F5]"
-          >
-            LET&apos;S BUILD
-            <br />
-            SOMETHING
-            <br />
-            <span className="text-[#8A8A8A]">WORTH REMEMBERING.</span>
-          </h2>
-          <p className="mt-6 max-w-2xl text-base font-light leading-relaxed text-[#8A8A8A] sm:text-lg md:text-xl">
-            Open to learning, building, collaborating, and meaningful conversations.
-          </p>
-        </ScrollReveal>
+        <div className="mb-12 sm:mb-16 md:mb-20">
+          <ScrollReveal delay={80}>
+            <p className="font-mono text-xs uppercase tracking-[0.28em] text-[#8A8A8A] sm:text-sm">
+              GET IN TOUCH
+            </p>
+          </ScrollReveal>
+          <ScrollReveal variant="heading" delay={120}>
+            <h2
+              id="contact-heading"
+              className="mt-4 text-[clamp(2rem,7vw,7.5rem)] font-bold uppercase leading-[0.92] tracking-[-0.04em] text-[#F5F5F5]"
+            >
+              LET&apos;S BUILD
+              <br />
+              SOMETHING
+              <br />
+              <span className="text-[#8A8A8A]">WORTH REMEMBERING.</span>
+            </h2>
+          </ScrollReveal>
+          <ScrollReveal delay={180}>
+            <p className="mt-6 max-w-2xl text-base font-light leading-relaxed text-[#8A8A8A] sm:text-lg md:text-xl">
+              Open to learning, building, collaborating, and meaningful conversations.
+            </p>
+          </ScrollReveal>
+        </div>
 
-        {/* Numbered Editorial Contact Links */}
-        <ScrollReveal delay={150}>
-          <div className="divide-y divide-[#242424] border-y border-[#242424]">
-            {CONTACT_CHANNELS.map((channel) => (
+        {/* Numbered Editorial Contact Links with Stagger */}
+        <ScrollRevealGroup
+          baseDelay={120}
+          step={65}
+          className="divide-y divide-[#242424] border-y border-[#242424]"
+        >
+          {CONTACT_CHANNELS.map((channel, idx) => (
+            <ScrollRevealGroupItem key={channel.number} index={idx}>
               <a
-                key={channel.number}
                 href={channel.href}
                 target={channel.isExternal ? "_blank" : undefined}
                 rel={channel.isExternal ? "noopener noreferrer" : undefined}
@@ -107,9 +123,9 @@ export function Contact(): JSX.Element {
                   </span>
                 </div>
               </a>
-            ))}
-          </div>
-        </ScrollReveal>
+            </ScrollRevealGroupItem>
+          ))}
+        </ScrollRevealGroup>
 
         {/* Subtle Bottom Meta */}
         <ScrollReveal delay={200}>

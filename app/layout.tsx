@@ -12,10 +12,41 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const SITE_URL = "https://portfolio-psi-cyan-sax901cl8v.vercel.app/";
+const SITE_TITLE = "Shriyansh — B.Tech Student & Developer";
+const SITE_DESCRIPTION =
+  "Shriyansh — B.Tech student and developer. Building, learning, experimenting, and documenting the journey from 2025 to 2029.";
+
 export const metadata: Metadata = {
-  title: "Shriyansh — B.Tech Student & Developer",
-  description:
-    "Shriyansh — B.Tech student and developer. Building, learning, experimenting, and documenting the journey from 2025 to 2029.",
+  metadataBase: new URL(SITE_URL),
+  title: SITE_TITLE,
+  description: SITE_DESCRIPTION,
+  alternates: {
+    canonical: SITE_URL,
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-video-preview": -1,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+    },
+  },
+  openGraph: {
+    type: "website",
+    url: SITE_URL,
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    siteName: "Shriyansh Portfolio",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+  },
   icons: {
     icon: [
       {

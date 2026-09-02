@@ -1,5 +1,10 @@
 import type { JSX } from "react";
-import { ScrollReveal } from "@/components/scroll-reveal";
+import {
+  ScrollReveal,
+  ScrollRevealGroup,
+  ScrollRevealGroupItem,
+  TimelineSpine,
+} from "@/components/scroll-reveal";
 
 interface JourneyMilestone {
   readonly year: string;
@@ -66,31 +71,45 @@ export function Journey(): JSX.Element {
             <span>// JOURNEY</span>
             <span className="text-[11px] tracking-[0.2em] sm:text-xs">[05]</span>
           </div>
+        </ScrollReveal>
+
+        {/* Animated Editorial Divider */}
+        <ScrollReveal variant="divider" delay={100}>
           <div className="my-8 w-full border-t border-[#242424] sm:my-10" />
         </ScrollReveal>
 
         {/* Section Headline */}
-        <ScrollReveal delay={100} className="mb-12 sm:mb-16 md:mb-20">
-          <p className="font-mono text-xs uppercase tracking-[0.28em] text-[#8A8A8A] sm:text-sm">
-            TIMELINE [2025 — 2029]
-          </p>
-          <h2
-            id="journey-heading"
-            className="mt-3 text-3xl font-bold uppercase leading-[1.08] tracking-[-0.03em] text-[#F5F5F5] sm:text-4xl md:text-5xl lg:text-6xl"
-          >
-            FOUR YEARS.
-            <br />
-            <span className="text-[#8A8A8A]">ONE EVOLVING JOURNEY.</span>
-          </h2>
-        </ScrollReveal>
+        <div className="mb-12 sm:mb-16 md:mb-20">
+          <ScrollReveal delay={80}>
+            <p className="font-mono text-xs uppercase tracking-[0.28em] text-[#8A8A8A] sm:text-sm">
+              TIMELINE [2025 — 2029]
+            </p>
+          </ScrollReveal>
+          <ScrollReveal variant="heading" delay={120}>
+            <h2
+              id="journey-heading"
+              className="mt-3 text-3xl font-bold uppercase leading-[1.08] tracking-[-0.03em] text-[#F5F5F5] sm:text-4xl md:text-5xl lg:text-6xl"
+            >
+              FOUR YEARS.
+              <br />
+              <span className="text-[#8A8A8A]">ONE EVOLVING JOURNEY.</span>
+            </h2>
+          </ScrollReveal>
+        </div>
 
-        {/* Vertical Timeline */}
-        <div className="relative border-l border-[#242424] pl-6 sm:pl-10 md:pl-12 ml-2 sm:ml-4">
+        {/* Vertical Timeline with Progressive Spine & Staggered Milestones */}
+        <ScrollRevealGroup
+          baseDelay={100}
+          step={85}
+          className="relative pl-6 sm:pl-10 md:pl-12 ml-2 sm:ml-4"
+        >
+          <TimelineSpine />
+
           <ol className="space-y-10 sm:space-y-14 md:space-y-16">
             {MILESTONES.map((m, idx) => {
               const isCurrent = m.status === "current";
               return (
-                <ScrollReveal key={m.year} delay={100 + idx * 50}>
+                <ScrollRevealGroupItem key={m.year} index={idx}>
                   <li className="relative group transition-colors duration-200">
                     {/* Timeline Node on the vertical line */}
                     <div
@@ -150,11 +169,11 @@ export function Journey(): JSX.Element {
                       </div>
                     </div>
                   </li>
-                </ScrollReveal>
+                </ScrollRevealGroupItem>
               );
             })}
           </ol>
-        </div>
+        </ScrollRevealGroup>
       </div>
     </section>
   );
