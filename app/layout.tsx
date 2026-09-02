@@ -15,7 +15,15 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Shriyansh — B.Tech Student & Developer",
   description:
-    "Personal developer portfolio of Shriyansh, B.Tech student and developer. Building, learning, and experimenting.",
+    "Shriyansh — B.Tech student and developer. Building, learning, experimenting, and documenting the journey from 2025 to 2029.",
+  icons: {
+    icon: [
+      {
+        url: "/icon.svg",
+        type: "image/svg+xml",
+      },
+    ],
+  },
 };
 
 export default function RootLayout({
