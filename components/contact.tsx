@@ -47,12 +47,18 @@ export function Contact(): JSX.Element {
       aria-labelledby="contact-heading"
       className="w-full border-t border-[#242424] bg-[#0A0A0A] text-[#F5F5F5] scroll-mt-20"
     >
-      <div className="mx-auto flex w-full max-w-7xl flex-col px-6 py-16 sm:px-8 sm:py-22 lg:px-12 lg:py-28">
+      <div className="mx-auto flex w-full max-w-7xl flex-col px-5 py-14 sm:px-8 sm:py-22 lg:px-12 lg:py-28">
         {/* Section Header / Meta Indicator */}
         <ScrollReveal>
           <div className="flex items-center justify-between font-mono text-xs uppercase tracking-[0.25em] text-[#8A8A8A] sm:text-sm">
-            <span>// CONTACT</span>
-            <span className="text-[11px] tracking-[0.2em] sm:text-xs">[07]</span>
+            <div className="flex items-center gap-2.5">
+              <span className="select-none font-mono text-[10px] text-[#242424] sm:text-xs">+</span>
+              <span>// CONTACT</span>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <span className="text-[11px] tracking-[0.2em] sm:text-xs">INDEX [07]</span>
+              <span className="select-none font-mono text-[10px] text-[#242424] sm:text-xs">+</span>
+            </div>
           </div>
         </ScrollReveal>
 
@@ -87,10 +93,10 @@ export function Contact(): JSX.Element {
           </ScrollReveal>
         </div>
 
-        {/* Numbered Editorial Contact Links with Stagger */}
+        {/* Contact Links with Parent-Triggered Stagger */}
         <ScrollRevealGroup
-          baseDelay={120}
-          step={65}
+          baseDelay={100}
+          step={80}
           className="divide-y divide-[#242424] border-y border-[#242424]"
         >
           {CONTACT_CHANNELS.map((channel, idx) => (
@@ -103,16 +109,16 @@ export function Contact(): JSX.Element {
                 className="group flex flex-col justify-between px-4 py-6 transition-colors duration-200 hover:bg-[#121212]/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#F5F5F5] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0A] sm:px-6 sm:py-8 md:flex-row md:items-center -mx-4 sm:-mx-6"
               >
                 <div className="flex items-baseline gap-4 sm:gap-6">
-                  <span className="font-mono text-xs uppercase tracking-[0.25em] text-[#8A8A8A]">
+                  <span className="font-mono text-xs uppercase tracking-[0.25em] text-[#8A8A8A] transition-transform duration-200 group-hover:translate-x-0.5">
                     {channel.number} —
                   </span>
-                  <span className="text-lg font-semibold uppercase tracking-tight text-[#F5F5F5] transition-colors duration-200 group-hover:text-white sm:text-xl md:text-2xl">
+                  <span className="text-lg font-semibold uppercase tracking-tight text-[#F5F5F5] transition-all duration-200 group-hover:translate-x-1 group-hover:text-white sm:text-xl md:text-2xl">
                     {channel.label}
                   </span>
                 </div>
 
                 <div className="mt-3 flex items-center justify-between gap-4 font-mono text-xs uppercase tracking-[0.2em] text-[#8A8A8A] md:mt-0">
-                  <span className="transition-colors duration-200 group-hover:text-[#F5F5F5]">
+                  <span className="transition-colors duration-200 group-hover:text-[#F5F5F5] break-all sm:break-normal">
                     {channel.value}
                   </span>
                   <span

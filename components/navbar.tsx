@@ -16,6 +16,8 @@ const NAV_ITEMS: readonly NavItem[] = [
 
 export function Navbar(): JSX.Element {
   const [isOpen, setIsOpen] = useState(false);
+  const [activeSection, setActiveSection] = useState<string>("");
+  const [isScrolled, setIsScrolled] = useState(false);
 
   // Close mobile menu on Escape key press
   useEffect(() => {
@@ -33,6 +35,77 @@ export function Navbar(): JSX.Element {
     };
   }, [isOpen]);
 
+  // Track active section and scroll state with rAF throttle
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const sections: Array<{ id: string; navHref: string }> = [
+      { id: "about", navHref: "#about" },
+      { id: "what-i-build", navHref: "#about" },
+      { id: "work", navHref: "#work" },
+      { id: "journey", navHref: "#journey" },
+      { id: "currently-exploring", navHref: "#journey" },
+      { id: "contact", navHref: "#contact" },
+    ];
+
+    const checkActive = () => {
+      const scrolled = window.scrollY > 30;
+      setIsScrolled((prev) => (prev !== scrolled ? scrolled : prev));
+
+      // Near top of page (Hero) -> no section is active
+      if (window.scrollY < 240) {
+        setActiveSection("");
+        return;
+      }
+
+      // Reached bottom of page -> activate contact
+      if (
+        window.innerHeight + window.scrollY >=
+        document.documentElement.scrollHeight - 100
+      ) {
+        setActiveSection("#contact");
+        return;
+      }
+
+      const scrollPosition = window.scrollY + window.innerHeight * 0.35;
+
+      let currentActive = "";
+      for (const section of sections) {
+        const el = document.getElementById(section.id);
+        if (el) {
+          const top = el.offsetTop;
+          const height = el.offsetHeight;
+          if (scrollPosition >= top && scrollPosition < top + height) {
+            currentActive = section.navHref;
+            break;
+          }
+        }
+      }
+
+      if (currentActive !== activeSection) {
+        setActiveSection(currentActive);
+      }
+    };
+
+    let ticking = false;
+    const onScroll = () => {
+      if (!ticking) {
+        window.requestAnimationFrame(() => {
+          checkActive();
+          ticking = false;
+        });
+        ticking = true;
+      }
+    };
+
+    window.addEventListener("scroll", onScroll, { passive: true });
+    checkActive();
+
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+    };
+  }, [activeSection]);
+
   const handleNavClick = () => {
     setIsOpen(false);
   };
@@ -40,9 +113,13 @@ export function Navbar(): JSX.Element {
   return (
     <nav
       aria-label="Primary Navigation"
-      className="sticky top-0 z-50 w-full border-b border-[#242424] bg-[#0A0A0A]/90 backdrop-blur-md"
+      className={`sticky top-0 z-50 w-full border-b transition-[background-color,border-color,backdrop-filter] duration-300 ${
+        isScrolled
+          ? "border-[#242424] bg-[#0A0A0A]/95 backdrop-blur-md"
+          : "border-[#242424]/60 bg-[#0A0A0A]/80 backdrop-blur-sm"
+      }`}
     >
-      <div className="mx-auto flex w-full max-w-7xl items-center justify-between px-6 py-4 sm:px-8 sm:py-5 lg:px-12">
+      <div className="mx-auto flex w-full max-w-7xl items-center justify-between px-5 py-3.5 sm:px-8 sm:py-5 lg:px-12">
         {/* Left: Brand / Logo */}
         <a
           href="#"
@@ -52,17 +129,31 @@ export function Navbar(): JSX.Element {
           SHRIYANSH
         </a>
 
-        {/* Desktop Navigation Links */}
+        {/* Desktop Navigation Links with Active Indicator */}
         <div className="hidden items-center gap-8 md:flex lg:gap-10">
-          {NAV_ITEMS.map((item) => (
-            <a
-              key={item.label}
-              href={item.href}
-              className="font-mono text-xs uppercase tracking-[0.2em] text-[#8A8A8A] transition-colors duration-200 hover:text-[#F5F5F5] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#F5F5F5] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0A]"
-            >
-              {item.label}
-            </a>
-          ))}
+          {NAV_ITEMS.map((item) => {
+            const isActive = activeSection === item.href;
+            return (
+              <a
+                key={item.label}
+                href={item.href}
+                aria-current={isActive ? "page" : undefined}
+                className={`group relative flex items-center gap-2 font-mono text-xs uppercase tracking-[0.2em] transition-colors duration-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#F5F5F5] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0A] ${
+                  isActive
+                    ? "text-[#F5F5F5]"
+                    : "text-[#8A8A8A] hover:text-[#F5F5F5]"
+                }`}
+              >
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className="h-1 w-1 rounded-full bg-[#F5F5F5] transition-all duration-300 animate-pulse"
+                  />
+                )}
+                <span>{item.label}</span>
+              </a>
+            );
+          })}
         </div>
 
         {/* Mobile Menu Button */}
@@ -84,19 +175,33 @@ export function Navbar(): JSX.Element {
           id="mobile-navigation-panel"
           role="region"
           aria-label="Mobile Navigation Menu"
-          className="animate-menu-slide border-t border-[#242424] bg-[#0A0A0A] px-6 py-6 sm:px-8 md:hidden"
+          className="animate-menu-slide border-t border-[#242424] bg-[#0A0A0A]/98 backdrop-blur-lg px-5 py-5 sm:px-8 md:hidden shadow-2xl transition-all duration-300"
         >
           <div className="flex flex-col space-y-4">
-            {NAV_ITEMS.map((item) => (
-              <a
-                key={item.label}
-                href={item.href}
-                onClick={handleNavClick}
-                className="font-mono text-xs uppercase tracking-[0.25em] text-[#8A8A8A] transition-colors duration-200 hover:text-[#F5F5F5] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#F5F5F5] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0A] py-2"
-              >
-                {item.label}
-              </a>
-            ))}
+            {NAV_ITEMS.map((item) => {
+              const isActive = activeSection === item.href;
+              return (
+                <a
+                  key={item.label}
+                  href={item.href}
+                  onClick={handleNavClick}
+                  aria-current={isActive ? "page" : undefined}
+                  className={`flex items-center justify-between py-2 font-mono text-xs uppercase tracking-[0.25em] transition-colors duration-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#F5F5F5] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0A] ${
+                    isActive
+                      ? "text-[#F5F5F5]"
+                      : "text-[#8A8A8A] hover:text-[#F5F5F5]"
+                  }`}
+                >
+                  <span>{item.label}</span>
+                  {isActive && (
+                    <span
+                      aria-hidden="true"
+                      className="h-1.5 w-1.5 rounded-full bg-[#F5F5F5]"
+                    />
+                  )}
+                </a>
+              );
+            })}
           </div>
         </div>
       )}

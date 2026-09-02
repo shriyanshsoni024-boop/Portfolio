@@ -57,12 +57,18 @@ export function WhatIBuild(): JSX.Element {
       aria-labelledby="what-i-build-heading"
       className="w-full border-t border-[#242424] bg-[#0A0A0A] text-[#F5F5F5] scroll-mt-20"
     >
-      <div className="mx-auto flex w-full max-w-7xl flex-col px-6 py-16 sm:px-8 sm:py-22 lg:px-12 lg:py-28">
+      <div className="mx-auto flex w-full max-w-7xl flex-col px-5 py-14 sm:px-8 sm:py-22 lg:px-12 lg:py-28">
         {/* Section Header / Meta Indicator */}
         <ScrollReveal>
           <div className="flex items-center justify-between font-mono text-xs uppercase tracking-[0.25em] text-[#8A8A8A] sm:text-sm">
-            <span>// WHAT I BUILD</span>
-            <span className="text-[11px] tracking-[0.2em] sm:text-xs">INDEX [03]</span>
+            <div className="flex items-center gap-2.5">
+              <span className="select-none font-mono text-[10px] text-[#242424] sm:text-xs">+</span>
+              <span>// WHAT I BUILD</span>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <span className="text-[11px] tracking-[0.2em] sm:text-xs">INDEX [03]</span>
+              <span className="select-none font-mono text-[10px] text-[#242424] sm:text-xs">+</span>
+            </div>
           </div>
         </ScrollReveal>
 
@@ -98,13 +104,13 @@ export function WhatIBuild(): JSX.Element {
             <ScrollRevealGroupItem key={item.number} index={idx}>
               <div className="group grid grid-cols-1 gap-3 py-6 transition-colors duration-200 hover:bg-[#121212]/40 sm:py-8 md:grid-cols-12 md:items-baseline md:gap-8 px-2 -mx-2 sm:px-4 sm:-mx-4">
                 {/* Number */}
-                <div className="font-mono text-xs uppercase tracking-[0.25em] text-[#8A8A8A] md:col-span-2">
+                <div className="font-mono text-xs uppercase tracking-[0.25em] text-[#8A8A8A] transition-transform duration-200 group-hover:translate-x-1 md:col-span-2">
                   <span>{item.number} —</span>
                 </div>
 
                 {/* Category Title */}
                 <div className="md:col-span-4">
-                  <h3 className="text-base font-semibold uppercase tracking-tight text-[#F5F5F5] transition-colors duration-200 group-hover:text-white sm:text-lg">
+                  <h3 className="text-base font-semibold uppercase tracking-tight text-[#F5F5F5] transition-all duration-200 group-hover:translate-x-1 group-hover:text-white sm:text-lg">
                     {item.title}
                   </h3>
                 </div>

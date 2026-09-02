@@ -50,20 +50,36 @@ export function TimelineSpine({
   );
 }
 
+let cachedReducedMotion = false;
+let isMqInitialized = false;
+const mqListeners = new Set<(val: boolean) => void>();
+
+function getPrefersReducedMotion(): boolean {
+  if (typeof window === "undefined") return false;
+  if (!isMqInitialized) {
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    cachedReducedMotion = mq.matches;
+    mq.addEventListener("change", (e) => {
+      cachedReducedMotion = e.matches;
+      mqListeners.forEach((fn) => fn(e.matches));
+    });
+    isMqInitialized = true;
+  }
+  return cachedReducedMotion;
+}
+
 /**
- * Hook to safely detect prefers-reduced-motion
+ * Hook to safely detect prefers-reduced-motion with a single shared listener
  */
 function usePrefersReducedMotion(): boolean {
-  const [reducedMotion, setReducedMotion] = useState(false);
+  const [reducedMotion, setReducedMotion] = useState(getPrefersReducedMotion);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const mediaQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-    setReducedMotion(mediaQuery.matches);
-
-    const listener = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
-    mediaQuery.addEventListener("change", listener);
-    return () => mediaQuery.removeEventListener("change", listener);
+    setReducedMotion(getPrefersReducedMotion());
+    mqListeners.add(setReducedMotion);
+    return () => {
+      mqListeners.delete(setReducedMotion);
+    };
   }, []);
 
   return reducedMotion;

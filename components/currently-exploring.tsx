@@ -57,12 +57,18 @@ export function CurrentlyExploring(): JSX.Element {
       aria-labelledby="currently-exploring-heading"
       className="w-full border-t border-[#242424] bg-[#0A0A0A] text-[#F5F5F5] scroll-mt-20"
     >
-      <div className="mx-auto flex w-full max-w-7xl flex-col px-6 py-16 sm:px-8 sm:py-22 lg:px-12 lg:py-28">
+      <div className="mx-auto flex w-full max-w-7xl flex-col px-5 py-14 sm:px-8 sm:py-22 lg:px-12 lg:py-28">
         {/* Section Header / Meta Indicator */}
         <ScrollReveal>
           <div className="flex items-center justify-between font-mono text-xs uppercase tracking-[0.25em] text-[#8A8A8A] sm:text-sm">
-            <span>// CURRENTLY EXPLORING</span>
-            <span className="text-[11px] tracking-[0.2em] sm:text-xs">[06]</span>
+            <div className="flex items-center gap-2.5">
+              <span className="select-none font-mono text-[10px] text-[#242424] sm:text-xs">+</span>
+              <span>// CURRENTLY EXPLORING</span>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <span className="text-[11px] tracking-[0.2em] sm:text-xs">INDEX [06]</span>
+              <span className="select-none font-mono text-[10px] text-[#242424] sm:text-xs">+</span>
+            </div>
           </div>
         </ScrollReveal>
 
@@ -107,14 +113,14 @@ export function CurrentlyExploring(): JSX.Element {
                 <div>
                   {/* Number & Active Tag */}
                   <div className="flex items-center justify-between font-mono text-xs uppercase tracking-[0.2em] text-[#8A8A8A]">
-                    <span>{area.number} //</span>
+                    <span className="transition-transform duration-200 group-hover:translate-x-0.5">{area.number} //</span>
                     <span className="text-[10px] tracking-[0.2em] text-[#8A8A8A] transition-colors duration-200 group-hover:text-[#F5F5F5]">
                       ACTIVE FOCUS
                     </span>
                   </div>
 
                   {/* Title */}
-                  <h3 className="mt-6 text-lg font-bold uppercase tracking-tight text-[#F5F5F5] transition-colors duration-200 group-hover:text-white sm:text-xl md:text-2xl">
+                  <h3 className="mt-6 text-lg font-bold uppercase tracking-tight text-[#F5F5F5] transition-all duration-200 group-hover:translate-x-1 group-hover:text-white sm:text-xl md:text-2xl">
                     {area.title}
                   </h3>
 
@@ -125,7 +131,7 @@ export function CurrentlyExploring(): JSX.Element {
                 </div>
 
                 {/* Bottom Context Marker */}
-                <div className="mt-8 border-t border-[#242424] pt-4 font-mono text-[10px] uppercase tracking-[0.2em] text-[#8A8A8A] sm:text-[11px]">
+                <div className="mt-8 border-t border-[#242424] pt-4 font-mono text-[10px] uppercase tracking-[0.2em] text-[#8A8A8A] transition-colors duration-200 group-hover:text-[#A0A0A0] sm:text-[11px]">
                   2ND YEAR · 2026
                 </div>
               </div>

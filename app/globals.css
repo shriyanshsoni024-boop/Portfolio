@@ -107,6 +107,12 @@ body {
     html.has-custom-cursor button {
       cursor: none;
     }
+
+    html.has-custom-cursor input,
+    html.has-custom-cursor textarea,
+    html.has-custom-cursor [contenteditable] {
+      cursor: text !important;
+    }
   }
 }
 
@@ -121,12 +127,50 @@ body {
 }
 
 .animate-marquee {
-  animation: marqueeScroll 32s linear infinite;
+  animation: marqueeScroll 42s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-marquee {
     animation-play-state: paused !important;
+  }
+}
+
+/* Minimal Page Loader Progress Animation */
+@keyframes pageLoaderProgress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* Technical Schematic Radar Line Scan */
+@keyframes radarScan {
+  0% {
+    transform: translateY(-20px);
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.5;
+  }
+  85% {
+    opacity: 0.5;
+  }
+  100% {
+    transform: translateY(140px);
+    opacity: 0;
+  }
+}
+
+.animate-radar-scan {
+  animation: radarScan 6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-radar-scan {
+    animation: none !important;
   }
 }
 

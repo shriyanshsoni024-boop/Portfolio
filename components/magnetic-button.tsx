@@ -100,14 +100,29 @@ export function MagneticButton({
       }
     };
 
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (animId !== null) {
+          cancelAnimationFrame(animId);
+          animId = null;
+        }
+      } else {
+        if (animId === null && isHovering) {
+          animId = requestAnimationFrame(updatePhysics);
+        }
+      }
+    };
+
     container.addEventListener("mousemove", onMouseMove);
     container.addEventListener("mouseenter", onMouseEnter);
     container.addEventListener("mouseleave", onMouseLeave);
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     return () => {
       container.removeEventListener("mousemove", onMouseMove);
       container.removeEventListener("mouseenter", onMouseEnter);
       container.removeEventListener("mouseleave", onMouseLeave);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       if (animId !== null) {
         cancelAnimationFrame(animId);
       }
@@ -120,7 +135,7 @@ export function MagneticButton({
       data-cursor-cta={isCta ? "true" : undefined}
       className={`inline-block will-change-transform ${className}`}
     >
-      <div ref={contentRef} className="will-change-transform">
+      <div ref={contentRef} className="w-full sm:w-auto will-change-transform">
         {children}
       </div>
     </div>

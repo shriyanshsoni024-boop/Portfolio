@@ -54,22 +54,35 @@ export function CustomCursor(): JSX.Element | null {
       const target = e.target as HTMLElement | null;
       if (target) {
         const ctaElement = target.closest("[data-cursor-cta]");
+        const projectElement = target.closest("[data-cursor-project]");
         const linkElement = target.closest(
           'a, button, [role="button"], input, textarea, select'
         );
 
         const nextIsCta = !!ctaElement;
-        const nextIsHovered = !nextIsCta && !!linkElement;
+        const nextIsProject = !nextIsCta && !!projectElement;
+        const nextIsHovered = !nextIsCta && !nextIsProject && !!linkElement;
 
-        if (nextIsCta !== isCta || nextIsHovered !== isHovered) {
+        if (
+          nextIsCta !== isCta ||
+          nextIsProject !== isProject ||
+          nextIsHovered !== isHovered
+        ) {
           isCta = nextIsCta;
+          isProject = nextIsProject;
           isHovered = nextIsHovered;
-          updateCursorState(isCta, isHovered);
+          updateCursorState(isCta, isProject, isHovered);
         }
       }
     };
 
-    const updateCursorState = (cta: boolean, hovered: boolean) => {
+    let isProject = false;
+
+    const updateCursorState = (
+      cta: boolean,
+      project: boolean,
+      hovered: boolean
+    ) => {
       const ring = ringRef.current;
       const dot = dotRef.current;
       if (!ring || !dot) return;
@@ -81,6 +94,13 @@ export function CustomCursor(): JSX.Element | null {
         ring.style.borderColor = "rgba(245, 245, 245, 0.65)";
         ring.style.backgroundColor = "rgba(245, 245, 245, 0.08)";
         dot.style.transform = "translate(-50%, -50%) scale(1.4)";
+      } else if (project) {
+        // Technical inspection ring for Selected Work case study
+        ring.style.width = "46px";
+        ring.style.height = "46px";
+        ring.style.borderColor = "rgba(245, 245, 245, 0.5)";
+        ring.style.backgroundColor = "rgba(245, 245, 245, 0.03)";
+        dot.style.transform = "translate(-50%, -50%) scale(0.9)";
       } else if (hovered) {
         // Subtle expansion for navigation and regular links
         ring.style.width = "40px";
@@ -110,34 +130,67 @@ export function CustomCursor(): JSX.Element | null {
       if (ringRef.current) ringRef.current.style.opacity = "1";
     };
 
+    let isMouseDown = false;
+
+    const onMouseDown = () => {
+      isMouseDown = true;
+    };
+
+    const onMouseUp = () => {
+      isMouseDown = false;
+    };
+
     const loop = () => {
       if (isVisible) {
         // Smooth lerp for outer ring lag
         ringX += (mouseX - ringX) * 0.18;
         ringY += (mouseY - ringY) * 0.18;
 
+        const baseDotScale = isCta ? 1.4 : isProject ? 0.9 : isHovered ? 1.1 : 1;
+        const dotScale = isMouseDown ? baseDotScale * 0.75 : baseDotScale;
+        const ringScale = isMouseDown ? 0.88 : 1;
+
         if (dotRef.current) {
-          dotRef.current.style.transform = `translate3d(${mouseX}px, ${mouseY}px, 0) translate(-50%, -50%)`;
+          dotRef.current.style.transform = `translate3d(${mouseX}px, ${mouseY}px, 0) translate(-50%, -50%) scale(${dotScale})`;
         }
 
         if (ringRef.current) {
-          ringRef.current.style.transform = `translate3d(${ringX}px, ${ringY}px, 0) translate(-50%, -50%)`;
+          ringRef.current.style.transform = `translate3d(${ringX}px, ${ringY}px, 0) translate(-50%, -50%) scale(${ringScale})`;
         }
       }
 
       animId = requestAnimationFrame(loop);
     };
 
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (animId !== null) {
+          cancelAnimationFrame(animId);
+          animId = null;
+        }
+      } else {
+        if (animId === null && isVisible) {
+          animId = requestAnimationFrame(loop);
+        }
+      }
+    };
+
     window.addEventListener("mousemove", onMouseMove, { passive: true });
+    window.addEventListener("mousedown", onMouseDown, { passive: true });
+    window.addEventListener("mouseup", onMouseUp, { passive: true });
     document.addEventListener("mouseleave", onMouseLeave);
     document.addEventListener("mouseenter", onMouseEnter);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     animId = requestAnimationFrame(loop);
 
     return () => {
       root.classList.remove("has-custom-cursor");
       window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("mouseup", onMouseUp);
       document.removeEventListener("mouseleave", onMouseLeave);
       document.removeEventListener("mouseenter", onMouseEnter);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       if (animId !== null) cancelAnimationFrame(animId);
     };
   }, []);

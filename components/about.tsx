@@ -8,12 +8,18 @@ export function About(): JSX.Element {
       aria-labelledby="about-heading"
       className="w-full border-t border-[#242424] bg-[#0A0A0A] text-[#F5F5F5] scroll-mt-20"
     >
-      <div className="mx-auto flex w-full max-w-7xl flex-col px-6 py-16 sm:px-8 sm:py-22 lg:px-12 lg:py-28">
+      <div className="mx-auto flex w-full max-w-7xl flex-col px-5 py-14 sm:px-8 sm:py-22 lg:px-12 lg:py-28">
         {/* Section Header / Meta Indicator */}
         <ScrollReveal>
           <div className="flex items-center justify-between font-mono text-xs uppercase tracking-[0.25em] text-[#8A8A8A] sm:text-sm">
-            <span>// ABOUT</span>
-            <span className="text-[11px] tracking-[0.2em] sm:text-xs">INDEX [02]</span>
+            <div className="flex items-center gap-2.5">
+              <span className="select-none font-mono text-[10px] text-[#242424] sm:text-xs">+</span>
+              <span>// ABOUT</span>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <span className="text-[11px] tracking-[0.2em] sm:text-xs">INDEX [02]</span>
+              <span className="select-none font-mono text-[10px] text-[#242424] sm:text-xs">+</span>
+            </div>
           </div>
         </ScrollReveal>
 
@@ -51,16 +57,16 @@ export function About(): JSX.Element {
 
             {/* Authentic Status & Craft Matrix */}
             <div className="space-y-3 border-t border-[#242424] pt-6 font-mono text-xs text-[#8A8A8A]">
-              <div className="flex items-center justify-between">
-                <span className="uppercase tracking-[0.18em]">ROLE</span>
+              <div className="group flex flex-wrap items-baseline justify-between gap-2 py-0.5 transition-colors duration-200 hover:text-[#F5F5F5]">
+                <span className="uppercase tracking-[0.18em] transition-transform duration-200 group-hover:translate-x-0.5">ROLE</span>
                 <span className="text-[#F5F5F5]">B.TECH STUDENT &amp; DEVELOPER</span>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="uppercase tracking-[0.18em]">APPROACH</span>
+              <div className="group flex flex-wrap items-baseline justify-between gap-2 py-0.5 transition-colors duration-200 hover:text-[#F5F5F5]">
+                <span className="uppercase tracking-[0.18em] transition-transform duration-200 group-hover:translate-x-0.5">APPROACH</span>
                 <span className="text-[#F5F5F5]">BUILD · LEARN · ITERATE</span>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="uppercase tracking-[0.18em]">DISCIPLINE</span>
+              <div className="group flex flex-wrap items-baseline justify-between gap-2 py-0.5 transition-colors duration-200 hover:text-[#F5F5F5]">
+                <span className="uppercase tracking-[0.18em] transition-transform duration-200 group-hover:translate-x-0.5">DISCIPLINE</span>
                 <span className="text-[#F5F5F5]">SOFTWARE ENGINEERING</span>
               </div>
             </div>

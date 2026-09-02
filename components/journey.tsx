@@ -64,12 +64,18 @@ export function Journey(): JSX.Element {
       aria-labelledby="journey-heading"
       className="w-full border-t border-[#242424] bg-[#0A0A0A] text-[#F5F5F5] scroll-mt-20"
     >
-      <div className="mx-auto flex w-full max-w-7xl flex-col px-6 py-16 sm:px-8 sm:py-22 lg:px-12 lg:py-28">
+      <div className="mx-auto flex w-full max-w-7xl flex-col px-5 py-14 sm:px-8 sm:py-22 lg:px-12 lg:py-28">
         {/* Section Header / Meta Indicator */}
         <ScrollReveal>
           <div className="flex items-center justify-between font-mono text-xs uppercase tracking-[0.25em] text-[#8A8A8A] sm:text-sm">
-            <span>// JOURNEY</span>
-            <span className="text-[11px] tracking-[0.2em] sm:text-xs">[05]</span>
+            <div className="flex items-center gap-2.5">
+              <span className="select-none font-mono text-[10px] text-[#242424] sm:text-xs">+</span>
+              <span>// JOURNEY</span>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <span className="text-[11px] tracking-[0.2em] sm:text-xs">INDEX [05]</span>
+              <span className="select-none font-mono text-[10px] text-[#242424] sm:text-xs">+</span>
+            </div>
           </div>
         </ScrollReveal>
 
@@ -122,7 +128,7 @@ export function Journey(): JSX.Element {
                           <span className="relative h-2 w-2 rounded-full bg-[#F5F5F5]" />
                         </span>
                       ) : (
-                        <span className="h-2 w-2 rounded-full border border-[#242424] bg-[#0A0A0A] group-hover:border-[#8A8A8A] transition-colors duration-200" />
+                        <span className="h-2 w-2 rounded-full border border-[#242424] bg-[#0A0A0A] transition-all duration-200 group-hover:border-[#F5F5F5] group-hover:scale-125" />
                       )}
                     </div>
 
@@ -140,10 +146,10 @@ export function Journey(): JSX.Element {
                           {m.year}
                         </span>
                         <span
-                          className={`font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.2em] px-2.5 py-1 ${
+                          className={`font-mono text-[10px] sm:text-[11px] uppercase tracking-[0.2em] px-2.5 py-1 transition-colors duration-200 ${
                             isCurrent
                               ? "bg-[#F5F5F5] text-[#0A0A0A] font-semibold"
-                              : "border border-[#242424] text-[#8A8A8A]"
+                              : "border border-[#242424] text-[#8A8A8A] group-hover:border-[#8A8A8A]"
                           }`}
                         >
                           {m.phase}
@@ -153,15 +159,19 @@ export function Journey(): JSX.Element {
                       {/* Right: Milestone Title & Narrative */}
                       <div className="space-y-2 md:col-span-7">
                         <h3
-                          className={`text-lg sm:text-xl md:text-2xl font-semibold uppercase tracking-tight ${
-                            isCurrent ? "text-[#F5F5F5]" : "text-[#F5F5F5]/85"
+                          className={`text-lg sm:text-xl md:text-2xl font-semibold uppercase tracking-tight transition-all duration-200 group-hover:translate-x-1 ${
+                            isCurrent
+                              ? "text-[#F5F5F5]"
+                              : "text-[#F5F5F5]/85 group-hover:text-white"
                           }`}
                         >
                           {m.title}
                         </h3>
                         <p
-                          className={`text-sm sm:text-base font-light leading-relaxed max-w-2xl ${
-                            isCurrent ? "text-[#F5F5F5]" : "text-[#8A8A8A]"
+                          className={`text-sm sm:text-base font-light leading-relaxed max-w-2xl transition-colors duration-200 ${
+                            isCurrent
+                              ? "text-[#F5F5F5]"
+                              : "text-[#8A8A8A] group-hover:text-[#A0A0A0]"
                           }`}
                         >
                           {m.description}
