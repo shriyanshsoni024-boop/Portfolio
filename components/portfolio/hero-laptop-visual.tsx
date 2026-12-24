@@ -29,11 +29,118 @@ const SECTION_IDS: readonly ScreenSectionId[] = SCREEN_SECTIONS.map((s) => s.id)
 const EASE_OUT_EXPO = [0.16, 1, 0.3, 1] as const;
 
 /**
- * Interactive HP Victus 3D centerpiece with two seamless modes:
- * 1. Compact hero view: smaller sculpted 3D laptop with subtle cursor tilt & float.
- * 2. Expanded focused view: smooth enlarged dialog overlay where screen nav,
- *    scrolling, Power button, and clickable/physical keyboard are effortless to use.
- * Power button clicks stay isolated and never accidentally open or close the modal.
+ * Exact screen interior rectangle inside cropped public/images/victus-realistic-shell.png
+ * (1216×912, transparent alpha background with blank matte screen).
+ */
+const SHELL_SCREEN_BOUNDS = {
+  left: "13.82%",
+  top: "4.28%",
+  width: "72.45%",
+  height: "52.96%",
+} as const;
+
+interface VictusShellFrameProps {
+  readonly instanceId: "compact" | "expanded";
+  readonly mode: "compact" | "expanded";
+  readonly powerState: PowerState;
+  readonly activeSection: ScreenSectionId;
+  readonly activeKey: string | null;
+  readonly onSelectSection: (section: ScreenSectionId) => void;
+  readonly onPowerOn: () => void;
+  readonly onPowerToggle: () => void;
+  readonly onKeyPress: (key: string) => void;
+  readonly onTouchpadClick: () => void;
+  readonly scrollContainerRef: React.RefObject<HTMLDivElement | null>;
+  readonly terminalInputRef: React.RefObject<HTMLInputElement | null>;
+  readonly terminalInput: string;
+  readonly terminalStatus: string;
+  readonly onTerminalChange: (value: string) => void;
+  readonly onTerminalSubmit: () => void;
+  readonly onTerminalKeyDown: (
+    event: ReactKeyboardEvent<HTMLInputElement>
+  ) => void;
+}
+
+function VictusShellFrame({
+  instanceId,
+  mode,
+  powerState,
+  activeSection,
+  activeKey,
+  onSelectSection,
+  onPowerOn,
+  onPowerToggle,
+  onKeyPress,
+  onTouchpadClick,
+  scrollContainerRef,
+  terminalInputRef,
+  terminalInput,
+  terminalStatus,
+  onTerminalChange,
+  onTerminalSubmit,
+  onTerminalKeyDown,
+}: VictusShellFrameProps): JSX.Element {
+  return (
+    <div className="relative aspect-[1216/912] w-full select-none">
+      {/* Photorealistic HP Victus chassis shell image (physical body only) */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src="/images/victus-realistic-shell.png"
+        alt="HP Victus gaming laptop displaying Shriyansh Soni's interactive portfolio"
+        width={1216}
+        height={912}
+        loading="eager"
+        decoding="sync"
+        draggable={false}
+        className="block h-full w-full object-contain drop-shadow-[0_24px_52px_rgba(0,0,0,0.78)]"
+      />
+
+      {/* Functional React Portfolio Screen layered inside blank screen area */}
+      <div
+        style={{
+          left: SHELL_SCREEN_BOUNDS.left,
+          top: SHELL_SCREEN_BOUNDS.top,
+          width: SHELL_SCREEN_BOUNDS.width,
+          height: SHELL_SCREEN_BOUNDS.height,
+        }}
+        className="absolute z-10 overflow-hidden"
+      >
+        <LaptopScreen
+          instanceId={instanceId}
+          mode={mode}
+          powerState={powerState}
+          activeSection={activeSection}
+          onSelectSection={onSelectSection}
+          onPowerOn={onPowerOn}
+          scrollContainerRef={scrollContainerRef}
+          terminalInputRef={terminalInputRef}
+          terminalInput={terminalInput}
+          terminalStatus={terminalStatus}
+          onTerminalChange={onTerminalChange}
+          onTerminalSubmit={onTerminalSubmit}
+          onTerminalKeyDown={onTerminalKeyDown}
+        />
+      </div>
+
+      {/* Transparent accessible controls aligned over physical keys, power & trackpad */}
+      <LaptopKeyboard
+        mode={mode}
+        powerState={powerState}
+        activeKey={activeKey}
+        onKeyPress={onKeyPress}
+        onPowerToggle={onPowerToggle}
+        onTouchpadClick={onTouchpadClick}
+      />
+    </div>
+  );
+}
+
+/**
+ * Photorealistic HP Victus interactive hero centerpiece:
+ * - Compact hero view: centered, recognizable, subtly floating & cursor-tilting.
+ * - Click/tap expands smoothly into a steady focused interactive modal.
+ * - Preserves Power toggle isolation, Escape close, focus restoration,
+ *   keyboard hit areas, command terminal, and reduced-motion support.
  */
 export function HeroLaptopVisual(): JSX.Element {
   const triggerRef = useRef<HTMLDivElement>(null);
@@ -54,7 +161,6 @@ export function HeroLaptopVisual(): JSX.Element {
   const [terminalStatus, setTerminalStatus] = useState("ready · try 'help'");
   const [activeKey, setActiveKey] = useState<string | null>(null);
 
-  // Subtle cursor tilt for compact centerpiece only
   const rawRotateX = useMotionValue(0);
   const rawRotateY = useMotionValue(0);
   const rawShiftX = useMotionValue(0);
@@ -98,7 +204,7 @@ export function HeroLaptopVisual(): JSX.Element {
     window.setTimeout(() => triggerRef.current?.focus(), 60);
   }, []);
 
-  // Lock page scroll and wire Escape to close the focused interactive view
+  // Lock page scroll and handle Escape cleanly while enlarged modal is open
   useEffect(() => {
     if (!isExpanded) return;
 
@@ -108,7 +214,6 @@ export function HeroLaptopVisual(): JSX.Element {
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        // Let terminal input clear itself first if it has text
         if (
           document.activeElement === expandedInputRef.current &&
           terminalInput.length > 0
@@ -131,7 +236,7 @@ export function HeroLaptopVisual(): JSX.Element {
     setActiveKey(key);
     if (keyFlashTimerRef.current !== null)
       window.clearTimeout(keyFlashTimerRef.current);
-    keyFlashTimerRef.current = window.setTimeout(() => setActiveKey(null), 160);
+    keyFlashTimerRef.current = window.setTimeout(() => setActiveKey(null), 180);
   }, []);
 
   const handlePowerOn = useCallback(() => {
@@ -256,13 +361,13 @@ export function HeroLaptopVisual(): JSX.Element {
       }
 
       if (key === "ArrowDown") {
-        scrollScreenBy(110);
+        scrollScreenBy(120);
         setTerminalStatus("scrolled down");
         return;
       }
 
       if (key === "ArrowUp") {
-        scrollScreenBy(-110);
+        scrollScreenBy(-120);
         setTerminalStatus("scrolled up");
         return;
       }
@@ -301,11 +406,11 @@ export function HeroLaptopVisual(): JSX.Element {
       } else if (event.key === "ArrowDown") {
         event.preventDefault();
         flashKey("ArrowDown");
-        scrollScreenBy(110);
+        scrollScreenBy(120);
       } else if (event.key === "ArrowUp") {
         event.preventDefault();
         flashKey("ArrowUp");
-        scrollScreenBy(-110);
+        scrollScreenBy(-120);
       } else if (event.key === "ArrowRight") {
         event.preventDefault();
         flashKey("ArrowRight");
@@ -359,8 +464,8 @@ export function HeroLaptopVisual(): JSX.Element {
       -1,
       Math.min(1, (event.clientY - (rect.top + rect.height / 2)) / (rect.height / 2))
     );
-    rawRotateY.set(normX * 7);
-    rawRotateX.set(-normY * 4.5);
+    rawRotateY.set(normX * 5.5);
+    rawRotateX.set(-normY * 3.5);
     rawShiftX.set(normX * 6);
     rawShiftY.set(normY * 4);
   };
@@ -369,7 +474,7 @@ export function HeroLaptopVisual(): JSX.Element {
 
   return (
     <>
-      {/* 1. COMPACT HERO 3D CENTERPIECE */}
+      {/* 1. COMPACT RECOGNIZABLE HERO CENTERPIECE */}
       <div
         ref={triggerRef}
         role="button"
@@ -385,18 +490,18 @@ export function HeroLaptopVisual(): JSX.Element {
         }}
         onPointerMove={handleCompactPointerMove}
         onPointerLeave={resetTilt}
-        style={{ perspective: 1100 }}
-        className="group relative mx-auto w-full max-w-[300px] cursor-pointer px-4 pb-8 pt-2 outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] focus-visible:ring-offset-4 focus-visible:ring-offset-[#0C0C0C] rounded-3xl sm:max-w-[400px] sm:pb-10 md:max-w-[440px] lg:max-w-[470px]"
+        style={{ perspective: 1200 }}
+        className="group relative mx-auto w-full max-w-[340px] cursor-pointer rounded-3xl px-2 pb-2 pt-1 outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] focus-visible:ring-offset-4 focus-visible:ring-offset-[#0C0C0C] sm:max-w-[500px] md:max-w-[550px] lg:max-w-[600px]"
       >
-        {/* Subtle ambient cyan/violet glow under centerpiece */}
+        {/* Subtle ambient cyan/violet glow under chassis */}
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute -inset-x-4 bottom-2 top-2 rounded-full blur-3xl transition-opacity duration-700 ${
+          className={`pointer-events-none absolute -inset-x-6 bottom-6 top-2 rounded-full blur-3xl transition-opacity duration-700 ${
             isLit ? "opacity-100" : "opacity-15"
           }`}
           style={{
             background:
-              "radial-gradient(ellipse at 50% 52%, rgba(56,189,248,0.18) 0%, rgba(168,85,247,0.15) 45%, rgba(12,12,12,0) 74%)",
+              "radial-gradient(ellipse at 50% 52%, rgba(56,189,248,0.16) 0%, rgba(168,85,247,0.14) 44%, rgba(12,12,12,0) 74%)",
           }}
         />
 
@@ -422,82 +527,33 @@ export function HeroLaptopVisual(): JSX.Element {
                   }
                 : undefined
             }
-            className="relative mx-auto w-full will-change-transform transition-transform duration-200 group-hover:scale-[1.02]"
+            className="relative mx-auto w-full transition-transform duration-200 will-change-transform group-hover:scale-[1.015]"
           >
-            {/* Sculpted Aluminum Lid Frame */}
-            <div className="relative rounded-t-[11px] rounded-b-[4px] bg-gradient-to-b from-[#454B56] via-[#242830] to-[#14171D] p-[2px] shadow-[0_14px_32px_rgba(0,0,0,0.72)] sm:rounded-t-[14px]">
-              <div className="rounded-t-[9px] rounded-b-[3px] bg-gradient-to-b from-[#1E2128] via-[#13151A] to-[#101216] px-1.5 pb-1.5 pt-2 sm:rounded-t-[12px] sm:px-2 sm:pb-2 sm:pt-2.5">
-                {/* Webcam & Dual Mic Bar */}
-                <div
-                  aria-hidden="true"
-                  className="mb-1 flex items-center justify-center gap-1.5"
-                >
-                  <span className="h-[3px] w-[3px] rounded-full bg-[#3E4450]" />
-                  <span className="flex h-1.5 w-1.5 items-center justify-center rounded-full bg-[#090A0D] ring-1 ring-[#3E4450]">
-                    <span
-                      className={`h-[2px] w-[2px] rounded-full ${
-                        isLit ? "bg-[#38BDF8]/80" : "bg-[#22262E]"
-                      }`}
-                    />
-                  </span>
-                  <span className="h-[3px] w-[3px] rounded-full bg-[#3E4450]" />
-                </div>
-
-                {/* Live Mini Portfolio Display */}
-                <LaptopScreen
-                  instanceId="compact"
-                  mode="compact"
-                  powerState={powerState}
-                  activeSection={activeSection}
-                  onSelectSection={setActiveSection}
-                  onPowerOn={handlePowerOn}
-                  scrollContainerRef={compactScrollRef}
-                  terminalInputRef={compactInputRef}
-                  terminalInput={terminalInput}
-                  terminalStatus={terminalStatus}
-                  onTerminalChange={setTerminalInput}
-                  onTerminalSubmit={() => executeCommand(terminalInput)}
-                  onTerminalKeyDown={handleTerminalKeyDown}
-                />
-
-                {/* Victus V Chin Emblem */}
-                <div className="flex h-3.5 items-center justify-center sm:h-4">
-                  <svg
-                    viewBox="0 0 64 48"
-                    className="h-2.5 w-3.5 text-[#B4BFC9]/85 sm:h-3 sm:w-4"
-                    fill="currentColor"
-                    aria-hidden="true"
-                  >
-                    <path d="M8 8L32 42L56 8H45L32 27L19 8H8Z" />
-                  </svg>
-                </div>
-              </div>
-            </div>
-
-            {/* Cylindrical Dual-Knuckle Hinge */}
-            <div
-              aria-hidden="true"
-              className="mx-auto flex h-1.5 w-[90%] items-center justify-between rounded-sm bg-gradient-to-b from-[#090A0D] via-[#343943] to-[#0B0D10] sm:h-2"
-            >
-              <span className="ml-5 h-full w-6 rounded-sm bg-[#1A1D24] sm:w-9" />
-              <span className="mr-5 h-full w-6 rounded-sm bg-[#1A1D24] sm:w-9" />
-            </div>
-
-            {/* Sculpted 3D Angled Base Deck */}
-            <LaptopKeyboard
+            <VictusShellFrame
+              instanceId="compact"
               mode="compact"
               powerState={powerState}
+              activeSection={activeSection}
               activeKey={activeKey}
-              onKeyPress={handleKeyPress}
+              onSelectSection={setActiveSection}
+              onPowerOn={handlePowerOn}
               onPowerToggle={handlePowerToggle}
+              onKeyPress={handleKeyPress}
               onTouchpadClick={openExpanded}
+              scrollContainerRef={compactScrollRef}
+              terminalInputRef={compactInputRef}
+              terminalInput={terminalInput}
+              terminalStatus={terminalStatus}
+              onTerminalChange={setTerminalInput}
+              onTerminalSubmit={() => executeCommand(terminalInput)}
+              onTerminalKeyDown={handleTerminalKeyDown}
             />
           </motion.div>
         </motion.div>
 
-        {/* Subtle discovery badge hovering cleanly under compact centerpiece */}
-        <div className="mt-1 flex items-center justify-center">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D7E2EA]/16 bg-[#14171C]/85 px-3 py-1 text-[10px] font-medium uppercase tracking-[0.18em] text-[#BBCCD7]/85 transition-colors group-hover:border-[#38BDF8]/50 group-hover:text-white">
+        {/* Clean discovery pill below compact laptop */}
+        <div className="mt-2 flex items-center justify-center">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D7E2EA]/16 bg-[#14171C]/85 px-3.5 py-1 text-[10px] font-medium uppercase tracking-[0.18em] text-[#BBCCD7]/85 transition-colors group-hover:border-[#38BDF8]/50 group-hover:text-white">
             <Maximize2 className="h-3 w-3 text-[#38BDF8]" aria-hidden="true" />
             <span>Click to interact</span>
           </span>
@@ -518,32 +574,32 @@ export function HeroLaptopVisual(): JSX.Element {
             transition={{ duration: shouldReduceMotion ? 0.01 : 0.22 }}
             onClick={closeExpanded}
             onKeyDown={handleModalKeyDown}
-            className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#050608]/88 px-3 py-6 backdrop-blur-md sm:items-center sm:px-6 sm:py-8"
+            className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#050608]/90 px-2 py-5 backdrop-blur-md sm:items-center sm:px-6 sm:py-8"
           >
             <motion.div
               key="laptop-modal-panel"
               initial={
                 shouldReduceMotion
                   ? { opacity: 1 }
-                  : { opacity: 0, scale: 0.72, y: 24 }
+                  : { opacity: 0, scale: 0.78, y: 20 }
               }
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={
                 shouldReduceMotion
                   ? { opacity: 0 }
-                  : { opacity: 0, scale: 0.85, y: 16 }
+                  : { opacity: 0, scale: 0.88, y: 12 }
               }
               transition={{
-                duration: shouldReduceMotion ? 0.01 : 0.42,
+                duration: shouldReduceMotion ? 0.01 : 0.38,
                 ease: EASE_OUT_EXPO,
               }}
               onClick={(event) => event.stopPropagation()}
-              className="relative my-auto w-full max-w-[920px]"
+              className="relative my-auto w-full max-w-[960px]"
             >
-              {/* Overlay Control Bar */}
-              <div className="mb-3 flex items-center justify-between gap-3 px-1">
-                <p className="text-[11px] font-medium uppercase tracking-[0.2em] text-[#BBCCD7]/80 sm:text-xs">
-                  Interactive Mode · Click nav, type commands, or press Esc
+              {/* Top Modal Control Bar */}
+              <div className="mb-2 flex items-center justify-between gap-3 px-2 sm:mb-3">
+                <p className="text-[10.5px] font-medium uppercase tracking-[0.2em] text-[#BBCCD7]/80 sm:text-xs">
+                  Interactive Mode · Click nav, keys, trackpad, or press Esc
                 </p>
 
                 <button
@@ -570,80 +626,31 @@ export function HeroLaptopVisual(): JSX.Element {
                 }}
               />
 
-              {/* Steady Enlarged HP Victus Chassis (tilt disabled for comfortable interaction) */}
-              <div className="relative mx-auto w-full px-1 pb-4 sm:px-3">
-                {/* Lid Frame */}
-                <div className="relative rounded-t-[15px] rounded-b-[6px] bg-gradient-to-b from-[#454B56] via-[#242830] to-[#14171D] p-[2.5px] shadow-[0_24px_60px_rgba(0,0,0,0.82)] sm:rounded-t-[18px]">
-                  <div className="rounded-t-[13px] rounded-b-[4px] bg-gradient-to-b from-[#1E2128] via-[#13151A] to-[#101216] px-2 pb-2 pt-2.5 sm:rounded-t-[16px] sm:px-3 sm:pb-2.5 sm:pt-3.5">
-                    {/* Webcam & Dual Mic Bar */}
-                    <div
-                      aria-hidden="true"
-                      className="mb-1.5 flex items-center justify-center gap-2 sm:mb-2"
-                    >
-                      <span className="h-1 w-1 rounded-full bg-[#3E4450]" />
-                      <span className="flex h-2 w-2 items-center justify-center rounded-full bg-[#090A0D] ring-1 ring-[#3E4450]">
-                        <span
-                          className={`h-0.5 w-0.5 rounded-full transition-colors ${
-                            isLit ? "bg-[#38BDF8]/80" : "bg-[#22262E]"
-                          }`}
-                        />
-                      </span>
-                      <span className="h-1 w-1 rounded-full bg-[#3E4450]" />
-                    </div>
-
-                    {/* Full Interactive Scrollable Screen */}
-                    <LaptopScreen
-                      instanceId="expanded"
-                      mode="expanded"
-                      powerState={powerState}
-                      activeSection={activeSection}
-                      onSelectSection={setActiveSection}
-                      onPowerOn={handlePowerOn}
-                      scrollContainerRef={expandedScrollRef}
-                      terminalInputRef={expandedInputRef}
-                      terminalInput={terminalInput}
-                      terminalStatus={terminalStatus}
-                      onTerminalChange={setTerminalInput}
-                      onTerminalSubmit={() => executeCommand(terminalInput)}
-                      onTerminalKeyDown={handleTerminalKeyDown}
-                    />
-
-                    {/* Victus V Chin Emblem */}
-                    <div className="flex h-5 items-center justify-center sm:h-6">
-                      <svg
-                        viewBox="0 0 64 48"
-                        className="h-3 w-4 text-[#B4BFC9]/85 sm:h-3.5 sm:w-4.5"
-                        fill="currentColor"
-                        aria-hidden="true"
-                      >
-                        <path d="M8 8L32 42L56 8H45L32 27L19 8H8Z" />
-                      </svg>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Cylindrical Hinge */}
-                <div
-                  aria-hidden="true"
-                  className="mx-auto flex h-2 w-[90%] items-center justify-between rounded-sm bg-gradient-to-b from-[#090A0D] via-[#343943] to-[#0B0D10] sm:h-2.5"
-                >
-                  <span className="ml-6 h-full w-8 rounded-sm bg-[#1A1D24] sm:w-12" />
-                  <span className="mr-6 h-full w-8 rounded-sm bg-[#1A1D24] sm:w-12" />
-                </div>
-
-                {/* Usable Clickable Keyboard Base */}
-                <LaptopKeyboard
+              {/* Steady Enlarged Photorealistic Victus Laptop */}
+              <div className="relative mx-auto w-full">
+                <VictusShellFrame
+                  instanceId="expanded"
                   mode="expanded"
                   powerState={powerState}
+                  activeSection={activeSection}
                   activeKey={activeKey}
-                  onKeyPress={handleKeyPress}
+                  onSelectSection={setActiveSection}
+                  onPowerOn={handlePowerOn}
                   onPowerToggle={handlePowerToggle}
+                  onKeyPress={handleKeyPress}
                   onTouchpadClick={() => {
                     if (powerState === "on") {
                       expandedInputRef.current?.focus();
                       setTerminalStatus("terminal focused");
                     }
                   }}
+                  scrollContainerRef={expandedScrollRef}
+                  terminalInputRef={expandedInputRef}
+                  terminalInput={terminalInput}
+                  terminalStatus={terminalStatus}
+                  onTerminalChange={setTerminalInput}
+                  onTerminalSubmit={() => executeCommand(terminalInput)}
+                  onTerminalKeyDown={handleTerminalKeyDown}
                 />
               </div>
             </motion.div>
