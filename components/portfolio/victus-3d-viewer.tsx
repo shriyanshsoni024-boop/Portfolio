@@ -1,23 +1,18 @@
 "use client";
 
 import { useReducedMotion } from "framer-motion";
-import { useEffect, useRef, type JSX } from "react";
+import { useEffect, useRef, useState, type JSX } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
 import type {
   PowerState,
   ScreenSectionId,
 } from "@/components/portfolio/laptop-screen";
 import { CONTACT_CHANNELS, SITE_META } from "@/lib/portfolio-data";
+import { createExpandedDeskScene, DESK_SURFACE_Y } from "@/lib/victus-desk";
 import {
   buildVictusKeySpecs,
-  createBackLidCanvas,
-  createBottomPanelCanvas,
-  createBrushedBumpCanvas,
-  createBrushedMetalCanvas,
-  createDeckTextures,
-  createRoughnessCanvas,
   drawScreenCanvas,
   getScreenHitRegions,
   SCREEN_CANVAS_H,
@@ -50,6 +45,52 @@ interface Victus3DViewerProps {
   readonly onWebGLUnavailable: () => void;
 }
 
+const FBX_MODEL_URL = "/models/hp-victus/Laptops.fbx";
+const FBX_TEX_BASE = "/models/hp-victus/textures";
+
+/**
+ * Measured from Laptops.fbx raw mesh coordinates (centimeters, Y-up, +Z front).
+ * Base bounds: x=[-14.5789, 20.4854], y=[0, 2.192], z=[-11.489, 11.771]
+ * Full bounds: width=35.0643, height=24.5, depth=29.0001
+ */
+const TARGET_WIDTH = 3.62;
+const RAW_WIDTH = 35.0643;
+const FBX_SCALE = TARGET_WIDTH / RAW_WIDTH;
+const RAW_BASE_CENTER_X = 2.9532;
+const RAW_BASE_CENTER_Z = 0.141;
+
+/** Fallback raw screen quad vertices extracted from Laptops.fbx screen triangles. */
+const FALLBACK_SCREEN_QUAD = {
+  bl: new THREE.Vector3(-13.498, 6.4239, -12.0922),
+  br: new THREE.Vector3(19.0259, 6.4239, -12.0922),
+  tr: new THREE.Vector3(19.217, 23.488, -16.7157),
+  tl: new THREE.Vector3(-13.689, 23.488, -16.7157),
+  normal: new THREE.Vector3(0, 0.26152, 0.9652).normalize(),
+};
+
+/** Measured raw keywell, Power key, and trackpad footprints on Laptops.fbx deck. */
+const RAW_KEYWELL = {
+  minX: -13.938,
+  maxX: 19.81,
+  minZ: -7.022,
+  maxZ: 3.101,
+  y: 2.15,
+};
+const RAW_POWER_KEY = {
+  minX: 9.299,
+  maxX: 10.656,
+  minZ: -7.051,
+  maxZ: -5.915,
+  y: 2.165,
+};
+const RAW_TRACKPAD = {
+  minX: -6.2,
+  maxX: 6.2,
+  minZ: 3.45,
+  maxZ: 10.25,
+  y: 1.94,
+};
+
 /** Shortest signed angle difference from a to b in [-PI, PI]. */
 function shortestAngleDelta(from: number, to: number): number {
   let diff = (to - from) % (Math.PI * 2);
@@ -58,15 +99,106 @@ function shortestAngleDelta(from: number, to: number): number {
   return diff;
 }
 
-/** Straight-on front-facing camera framing preserving real open-lid shape. */
-const FRONT_ALIGN_POS = new THREE.Vector3(0, 1.48, 5.15);
-const FRONT_ALIGN_TARGET = new THREE.Vector3(0, 0.9, -0.06);
-const FRONT_INTERACTIVE_POS = new THREE.Vector3(0, 1.24, 4.02);
-const FRONT_INTERACTIVE_TARGET = new THREE.Vector3(0, 0.92, -0.04);
+/** Camera presets framed for the scaled FBX HP Victus 16 (y in [-0.082, 2.447]). */
+const COMPACT_CAMERA_POS = new THREE.Vector3(2.65, 2.25, 5.55);
+const COMPACT_CAMERA_TARGET = new THREE.Vector3(0, 1.12, -0.12);
+const FRONT_ALIGN_POS = new THREE.Vector3(0, 1.65, 5.55);
+const FRONT_ALIGN_TARGET = new THREE.Vector3(0, 1.12, -0.1);
+const FRONT_INTERACTIVE_POS = new THREE.Vector3(0, 1.68, 6.2);
+const FRONT_INTERACTIVE_TARGET = new THREE.Vector3(0, 1.06, -0.15);
 
 /** Frame-rate-independent exponential smoothing helper. */
 function damp(current: number, target: number, lambda: number, dt: number): number {
   return THREE.MathUtils.lerp(current, target, 1 - Math.exp(-lambda * dt));
+}
+
+/**
+ * Extracts the exact screen quad corners directly from the loaded FBX mesh's
+ * two large forward-facing screen triangles, falling back to measured constants
+ * if the expected triangle layout isn't matched.
+ */
+function createScreenQuadGeometry(fbxMesh: THREE.Mesh): THREE.BufferGeometry {
+  let bl = FALLBACK_SCREEN_QUAD.bl.clone();
+  let br = FALLBACK_SCREEN_QUAD.br.clone();
+  let tr = FALLBACK_SCREEN_QUAD.tr.clone();
+  let tl = FALLBACK_SCREEN_QUAD.tl.clone();
+  const normal = FALLBACK_SCREEN_QUAD.normal.clone();
+
+  const pos = fbxMesh.geometry.attributes.position;
+  if (pos) {
+    const vA = new THREE.Vector3();
+    const vB = new THREE.Vector3();
+    const vC = new THREE.Vector3();
+    const e1 = new THREE.Vector3();
+    const e2 = new THREE.Vector3();
+    const triN = new THREE.Vector3();
+    const candidates: THREE.Vector3[] = [];
+    const normals: THREE.Vector3[] = [];
+
+    for (let i = 0; i < pos.count; i += 3) {
+      vA.fromBufferAttribute(pos, i);
+      vB.fromBufferAttribute(pos, i + 1);
+      vC.fromBufferAttribute(pos, i + 2);
+      e1.subVectors(vB, vA);
+      e2.subVectors(vC, vA);
+      triN.crossVectors(e1, e2);
+      const area = triN.length() * 0.5;
+      if (area < 200) continue;
+      triN.normalize();
+      if (triN.z > 0.9) {
+        candidates.push(vA.clone(), vB.clone(), vC.clone());
+        normals.push(triN.clone());
+      }
+    }
+
+    if (candidates.length >= 6 && normals.length >= 2) {
+      // Deduplicate the 4 corners and sort into bottom/top + left/right
+      const unique: THREE.Vector3[] = [];
+      for (const p of candidates) {
+        if (!unique.some((q) => q.distanceToSquared(p) < 0.05)) {
+          unique.push(p);
+        }
+      }
+      if (unique.length === 4) {
+        unique.sort((a, b) => a.y - b.y);
+        const bottom = unique.slice(0, 2).sort((a, b) => a.x - b.x);
+        const top = unique.slice(2, 4).sort((a, b) => a.x - b.x);
+        bl = bottom[0];
+        br = bottom[1];
+        tl = top[0];
+        tr = top[1];
+        normal.copy(normals[0]).add(normals[1]).normalize();
+      }
+    }
+  }
+
+  // Offset slightly along the screen normal to avoid z-fighting with the FBX face
+  const offset = normal.multiplyScalar(0.045);
+  bl.add(offset);
+  br.add(offset);
+  tr.add(offset);
+  tl.add(offset);
+
+  const positions = new Float32Array([
+    bl.x, bl.y, bl.z,
+    br.x, br.y, br.z,
+    tr.x, tr.y, tr.z,
+    tl.x, tl.y, tl.z,
+  ]);
+  const uvs = new Float32Array([
+    0, 0,
+    1, 0,
+    1, 1,
+    0, 1,
+  ]);
+  const indices = [0, 1, 2, 0, 2, 3];
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
 }
 
 /**
@@ -99,11 +231,10 @@ function createStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
     envScene.add(m);
   };
 
-  // Broad neutral softboxes (no harsh pinpoints, no colored wall flood)
   addPanel("#F4F6F9", 1.35, [0, 7.2, 2.2], [Math.PI / 2, 0, 0], [14, 7]);
   addPanel("#DDE5EC", 1.0, [-5.5, 4.0, -7], [0, 0.45, 0], [12, 3.8]);
   addPanel("#CBD5E1", 0.65, [5.5, 2.8, 3], [0, -Math.PI / 2.2, 0], [9, 3.5]);
-  addPanel("#94A3B8", 0.42, [0, 1.4, 7], [0, 0, 0], [11, 3.5]);
+  addPanel("#94A3B8", 0.45, [0, 1.4, 7], [0, 0, 0], [11, 3.5]);
   addPanel("#1E293B", 0.35, [0, -4, 0], [-Math.PI / 2, 0, 0], [14, 14]);
 
   const rt = pmrem.fromScene(envScene, 0.06);
@@ -114,9 +245,8 @@ function createStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
 }
 
 /**
- * Single continuous Three.js HP Victus 16 instance with frame-rate-independent
- * damped motion, refined brushed-graphite PBR materials, restrained keyboard
- * lighting, distinct 360° back/sides/underside, and direct 3D raycasting.
+ * Loads the supplied local HP Victus FBX model and its 5 PBR textures with
+ * proper color spaces, AO channel binding, and live portfolio screen overlay.
  */
 export function Victus3DViewer({
   phase,
@@ -140,6 +270,7 @@ export function Victus3DViewer({
   const isInteractive = phase === "interactive";
   const mountRef = useRef<HTMLDivElement>(null);
   const shouldReduceMotion = useReducedMotion();
+  const [modelReady, setModelReady] = useState(false);
 
   const callbacksRef = useRef({
     onActivate,
@@ -213,7 +344,6 @@ export function Victus3DViewer({
     notifyAligned: false,
   });
 
-  // Hover cursor-only response state (mouse only, never triggers on touch!)
   const hoverRef = useRef({
     active: false,
     dragging: false,
@@ -227,7 +357,7 @@ export function Victus3DViewer({
   const controlsRef = useRef<OrbitControls | null>(null);
   const prevPhaseRef = useRef<InteractionPhase>("idle");
 
-  // Sync live props into refs without triggering WebGL rebuilds
+  // Sync live props into refs without rebuilding WebGL context or reloading FBX
   useEffect(() => {
     const prevPower = stateRef.current.powerState;
     stateRef.current = {
@@ -287,7 +417,6 @@ export function Victus3DViewer({
       };
 
       if (phase === "aligning") {
-        // Save exact user orbit angle & distance before sweeping around to front
         if (prevPhase === "idle") {
           savedOrbitRef.current = {
             pos: camera.position.clone(),
@@ -299,7 +428,6 @@ export function Victus3DViewer({
         const fromSph = new THREE.Spherical().setFromVector3(fromOff);
         const toSph = new THREE.Spherical().setFromVector3(toOff);
         const angDist = Math.abs(shortestAngleDelta(fromSph.theta, toSph.theta));
-        // Scale align duration smoothly by angle distance (snappy if already near front)
         const duration = Math.round(180 + (angDist / Math.PI) * 340);
         controls.enabled = false;
         hoverRef.current.active = false;
@@ -307,7 +435,6 @@ export function Victus3DViewer({
         hoverRef.current.ny = 0;
         startSphericalTween(FRONT_ALIGN_POS, FRONT_ALIGN_TARGET, duration, true);
       } else if (phase === "expanding") {
-        // Straight-on smooth zoom into interactive framing synchronized with FLIP expand
         controls.enabled = false;
         hoverRef.current.active = false;
         startSphericalTween(
@@ -317,7 +444,6 @@ export function Victus3DViewer({
           false
         );
       } else if (phase === "closing") {
-        // Smoothly orbit right back to the visitor's original Hero angle & distance
         controls.enabled = false;
         const backPos = savedOrbitRef.current?.pos ?? FRONT_ALIGN_POS;
         const backTarget = savedOrbitRef.current?.target ?? FRONT_ALIGN_TARGET;
@@ -375,7 +501,7 @@ export function Victus3DViewer({
     );
     renderer.setSize(width, height);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.04;
+    renderer.toneMappingExposure = 1.06;
     renderer.shadowMap.enabled = !isNarrowMobile;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.style.display = "block";
@@ -394,54 +520,62 @@ export function Victus3DViewer({
     scene.environment = envTex;
 
     const camera = new THREE.PerspectiveCamera(30, width / height, 0.1, 40);
-    camera.position.set(2.55, 1.95, 5.25);
+    camera.position.copy(COMPACT_CAMERA_POS);
     cameraRef.current = camera;
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(0, 0.88, -0.06);
+    controls.target.copy(COMPACT_CAMERA_TARGET);
     controls.enableDamping = !shouldReduceMotion;
     controls.dampingFactor = 0.055;
     controls.rotateSpeed = 0.72;
     controls.zoomSpeed = 0.85;
     controls.enablePan = false;
-    controls.minDistance = 3.55;
-    controls.maxDistance = 8.8;
+    controls.minDistance = 3.85;
+    controls.maxDistance = 9.4;
     controls.minPolarAngle = 0.1;
     controls.maxPolarAngle = Math.PI - 0.1;
     controls.update();
     controlsRef.current = controls;
 
-    // Restrained neutral studio lighting (zero harsh hotspots)
-    scene.add(new THREE.AmbientLight("#E2E8F0", 0.32));
+    // Neutral studio lighting matched to dark anodized graphite PBR maps
+    scene.add(new THREE.AmbientLight("#E2E8F0", 0.36));
 
-    const keyLight = new THREE.DirectionalLight("#F4F6F9", 1.32);
+    const keyLight = new THREE.DirectionalLight("#F4F6F9", 1.38);
     keyLight.position.set(4.2, 6.8, 5.0);
     keyLight.castShadow = !isNarrowMobile;
     if (!isNarrowMobile) {
       keyLight.shadow.mapSize.set(1024, 1024);
       keyLight.shadow.radius = 5;
+      keyLight.shadow.camera.left = -4.2;
+      keyLight.shadow.camera.right = 4.2;
+      keyLight.shadow.camera.top = 3.6;
+      keyLight.shadow.camera.bottom = -2.4;
+      keyLight.shadow.camera.near = 1;
+      keyLight.shadow.camera.far = 18;
+      keyLight.shadow.bias = -0.0005;
+      keyLight.shadow.normalBias = 0.025;
     }
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight("#D7E2EA", 1.1);
+    const rimLight = new THREE.DirectionalLight("#D7E2EA", 1.15);
     rimLight.position.set(-4.5, 3.8, -5.4);
     scene.add(rimLight);
 
-    // Subtle moving cursor-driven highlight across lid/bezel (kept soft off palm rest)
+    // Subtle moving cursor-driven highlight across lid/edges
     const sheenLight = new THREE.PointLight("#F4F7FA", 0.0, 8.5, 2.0);
-    sheenLight.position.set(0, 2.4, 3.4);
+    sheenLight.position.set(0, 2.6, 3.5);
     scene.add(sheenLight);
 
-    // Minimal RGB bounce confined directly over the keyboard well (no palm-rest spill)
-    const cyanBounce = new THREE.PointLight("#38BDF8", 0.14, 1.9, 2);
-    cyanBounce.position.set(-0.95, 0.24, -0.58);
+    // Restrained RGB bounce over the keyboard well only (no palm-rest wash)
+    const cyanBounce = new THREE.PointLight("#38BDF8", 0.12, 1.85, 2);
+    cyanBounce.position.set(-0.92, 0.34, -0.35);
     scene.add(cyanBounce);
 
-    const purpleBounce = new THREE.PointLight("#A855F7", 0.12, 1.9, 2);
-    purpleBounce.position.set(0.95, 0.24, -0.58);
+    const purpleBounce = new THREE.PointLight("#A855F7", 0.1, 1.85, 2);
+    purpleBounce.position.set(0.92, 0.34, -0.35);
     scene.add(purpleBounce);
 
-    // Natural soft contact shadow directly underneath chassis
+    // Compact hero floating contact shadow (cross-fades out when desk appears)
     const shadowCanvas = document.createElement("canvas");
     shadowCanvas.width = 512;
     shadowCanvas.height = 512;
@@ -455,51 +589,37 @@ export function Victus3DViewer({
       sctx.fillRect(0, 0, 512, 512);
     }
     const shadowTex = new THREE.CanvasTexture(shadowCanvas);
+    const contactShadowMat = new THREE.MeshBasicMaterial({
+      map: shadowTex,
+      transparent: true,
+      depthWrite: false,
+    });
     const contactShadow = new THREE.Mesh(
       new THREE.PlaneGeometry(6.1, 4.7),
-      new THREE.MeshBasicMaterial({
-        map: shadowTex,
-        transparent: true,
-        depthWrite: false,
-      })
+      contactShadowMat
     );
     contactShadow.rotation.x = -Math.PI / 2;
-    contactShadow.position.y = -0.105;
+    contactShadow.position.y = DESK_SURFACE_Y - 0.02;
     scene.add(contactShadow);
 
+    const maxAniso = renderer.capabilities.getMaxAnisotropy();
+
+    // Expanded-view desk surface, small plant (left), and pen holder (right)
+    const deskScene = createExpandedDeskScene(maxAniso, !isNarrowMobile);
+    scene.add(deskScene.group);
+    let deskOpacity = 0;
+
+    // Animated root group for gentle idle float & restrained cursor-follow tilt
     const laptopGroup = new THREE.Group();
     scene.add(laptopGroup);
 
-    // Procedural PBR textures
-    const maxAniso = renderer.capabilities.getMaxAnisotropy();
-    const metalTex = new THREE.CanvasTexture(
-      createBrushedMetalCanvas(512, 512, "#242830")
-    );
-    metalTex.colorSpace = THREE.SRGBColorSpace;
-    const bumpTex = new THREE.CanvasTexture(createBrushedBumpCanvas(512, 512));
-    const roughTex = new THREE.CanvasTexture(createRoughnessCanvas(512, 512, 108));
-    const backLidTex = new THREE.CanvasTexture(createBackLidCanvas(1024, 640));
-    backLidTex.colorSpace = THREE.SRGBColorSpace;
-    const bottomTex = new THREE.CanvasTexture(createBottomPanelCanvas(1024, 720));
-    bottomTex.colorSpace = THREE.SRGBColorSpace;
+    // Scaled & centered container holding the FBX mesh + live screen + hit regions
+    const modelPivot = new THREE.Group();
+    modelPivot.position.set(0, DESK_SURFACE_Y, 0);
+    modelPivot.scale.setScalar(FBX_SCALE);
+    laptopGroup.add(modelPivot);
 
-    const keySpecs = buildVictusKeySpecs();
-    const {
-      mapCanvas: deckMapCanvas,
-      emissiveCanvas: deckEmissiveCanvas,
-      legendsCanvas,
-    } = createDeckTextures(keySpecs, 1600, 1120);
-
-    const deckMapTex = new THREE.CanvasTexture(deckMapCanvas);
-    deckMapTex.colorSpace = THREE.SRGBColorSpace;
-    deckMapTex.anisotropy = maxAniso;
-    const deckEmissiveTex = new THREE.CanvasTexture(deckEmissiveCanvas);
-    deckEmissiveTex.colorSpace = THREE.SRGBColorSpace;
-    deckEmissiveTex.anisotropy = maxAniso;
-    const legendsTex = new THREE.CanvasTexture(legendsCanvas);
-    legendsTex.colorSpace = THREE.SRGBColorSpace;
-    legendsTex.anisotropy = maxAniso;
-
+    // Live 16:9 portfolio canvas texture drawn onto the FBX's exact screen quad
     const screenCanvas = document.createElement("canvas");
     screenCanvas.width = SCREEN_CANVAS_W;
     screenCanvas.height = SCREEN_CANVAS_H;
@@ -516,356 +636,209 @@ export function Victus3DViewer({
     screenCanvasRef.current = screenCanvas;
     screenTextureRef.current = screenTex;
 
-    // Anodized graphite PBR materials — crisp separation between metal chassis & matte bezel
-    const chassisSideMat = new THREE.MeshStandardMaterial({
-      color: "#1F232B",
-      map: metalTex,
-      bumpMap: isNarrowMobile ? null : bumpTex,
-      bumpScale: 0.0018,
-      roughnessMap: roughTex,
-      metalness: 0.66,
-      roughness: 0.38,
-      envMapIntensity: 0.6,
-    });
-    const deckTopMat = new THREE.MeshStandardMaterial({
-      map: deckMapTex,
-      bumpMap: isNarrowMobile ? null : bumpTex,
-      bumpScale: 0.001,
-      emissive: new THREE.Color("#FFFFFF"),
-      emissiveMap: deckEmissiveTex,
-      emissiveIntensity: 0.44,
-      metalness: 0.34,
-      roughness: 0.56,
-      envMapIntensity: 0.28,
-    });
-    const bottomMat = new THREE.MeshStandardMaterial({
-      map: bottomTex,
-      metalness: 0.34,
-      roughness: 0.66,
-      envMapIntensity: 0.3,
-    });
-    const backLidMat = new THREE.MeshStandardMaterial({
-      map: backLidTex,
-      bumpMap: isNarrowMobile ? null : bumpTex,
-      bumpScale: 0.0014,
-      roughnessMap: roughTex,
-      metalness: 0.7,
-      roughness: 0.34,
-      envMapIntensity: 0.76,
-    });
-    const bezelMat = new THREE.MeshStandardMaterial({
-      color: "#0E1014",
-      metalness: 0.08,
-      roughness: 0.62,
-      envMapIntensity: 0.2,
-    });
     const screenMat = new THREE.MeshPhysicalMaterial({
       map: screenTex,
       emissive: new THREE.Color("#FFFFFF"),
       emissiveMap: screenTex,
-      emissiveIntensity: 0.76,
+      emissiveIntensity: 0.78,
       metalness: 0.04,
       roughness: 0.18,
-      clearcoat: isNarrowMobile ? 0.25 : 0.45,
+      clearcoat: isNarrowMobile ? 0.2 : 0.42,
       clearcoatRoughness: 0.22,
-      envMapIntensity: 0.38,
-    });
-    const trackpadMat = new THREE.MeshPhysicalMaterial({
-      color: "#1C2027",
-      metalness: 0.18,
-      roughness: 0.44,
-      clearcoat: 0.18,
-      clearcoatRoughness: 0.34,
-      envMapIntensity: 0.32,
-    });
-    const satinChromeMat = new THREE.MeshStandardMaterial({
-      color: "#C4CFD8",
-      metalness: 0.92,
-      roughness: 0.24,
-      envMapIntensity: 1.05,
+      envMapIntensity: 0.36,
     });
 
-    // === 1. SLIM, DEEPER TAPERED HP VICTUS 16 BASE ===
-    const baseW = 3.62;
-    const baseH = 0.124;
-    const baseD = 2.54;
-
-    const chassisSegs = isNarrowMobile ? 3 : 6;
-    const baseMesh = new THREE.Mesh(
-      new RoundedBoxGeometry(baseW, baseH, baseD, chassisSegs, 0.032),
-      [chassisSideMat, chassisSideMat, deckTopMat, bottomMat, chassisSideMat, chassisSideMat]
-    );
-    baseMesh.castShadow = true;
-    baseMesh.receiveShadow = true;
-    laptopGroup.add(baseMesh);
-
-    // Subtle front-edge thumb-lift scoop notch
-    const scoop = new THREE.Mesh(
-      new RoundedBoxGeometry(0.46, 0.022, 0.028, 3, 0.009),
-      new THREE.MeshStandardMaterial({
-        color: "#14171D",
-        metalness: 0.5,
-        roughness: 0.45,
-      })
-    );
-    scoop.position.set(0, baseH / 2 - 0.008, baseD / 2 - 0.006);
-    laptopGroup.add(scoop);
-
-    // Recessed glass trackpad + hairline chamfer border
-    const trackpadMesh = new THREE.Mesh(
-      new RoundedBoxGeometry(baseW * 0.356, 0.006, baseD * 0.27, 4, 0.01),
-      trackpadMat
-    );
-    trackpadMesh.position.set(-baseW * 0.042, baseH / 2 + 0.001, baseD * 0.275);
-    laptopGroup.add(trackpadMesh);
-
-    // Rubber foot strips underneath chassis
-    const footMat = new THREE.MeshStandardMaterial({
-      color: "#090B0E",
-      roughness: 0.94,
-      metalness: 0.02,
-    });
-    const rearFoot = new THREE.Mesh(
-      new RoundedBoxGeometry(baseW * 0.84, 0.024, 0.072, 3, 0.011),
-      footMat
-    );
-    rearFoot.position.set(0, -baseH / 2 - 0.008, -baseD * 0.38);
-    laptopGroup.add(rearFoot);
-    [-baseW * 0.34, baseW * 0.34].forEach((fx) => {
-      const ff = new THREE.Mesh(
-        new RoundedBoxGeometry(0.4, 0.022, 0.068, 3, 0.01),
-        footMat
-      );
-      ff.position.set(fx, -baseH / 2 - 0.007, baseD * 0.41);
-      laptopGroup.add(ff);
-    });
-
-    // Side vents, rear exhaust fins, and recessed metallic ports
-    const darkCavityMat = new THREE.MeshStandardMaterial({
-      color: "#07080A",
-      metalness: 0.35,
-      roughness: 0.6,
-    });
-    const metalRimMat = new THREE.MeshStandardMaterial({
-      color: "#6B7482",
-      metalness: 0.86,
-      roughness: 0.28,
-    });
-    const usbBlueMat = new THREE.MeshBasicMaterial({ color: "#2563EB" });
-
-    [-1, 1].forEach((s) => {
-      for (let i = 0; i < 7; i++) {
-        const fin = new THREE.Mesh(
-          new THREE.BoxGeometry(0.016, 0.04, 0.03),
-          darkCavityMat
-        );
-        fin.position.set(s * (baseW / 2 + 0.001), -0.004, -0.98 + i * 0.065);
-        laptopGroup.add(fin);
-      }
-    });
-    const addPort = (side: -1 | 1, z: number, len: number, h: number, blue = false) => {
-      const rim = new THREE.Mesh(
-        new RoundedBoxGeometry(0.014, h + 0.008, len + 0.01, 2, 0.003),
-        metalRimMat
-      );
-      rim.position.set(side * (baseW / 2 - 0.002), -0.004, z);
-      laptopGroup.add(rim);
-      const hole = new THREE.Mesh(new THREE.BoxGeometry(0.016, h, len), darkCavityMat);
-      hole.position.set(side * (baseW / 2 + 0.002), -0.004, z);
-      laptopGroup.add(hole);
-      if (blue) {
-        const tab = new THREE.Mesh(
-          new THREE.BoxGeometry(0.017, 0.006, len * 0.7),
-          usbBlueMat
-        );
-        tab.position.set(side * (baseW / 2 + 0.003), -0.001, z);
-        laptopGroup.add(tab);
-      }
-    };
-    const dc = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.018, 0.018, 0.016, 16),
-      darkCavityMat
-    );
-    dc.rotation.z = Math.PI / 2;
-    dc.position.set(-baseW / 2 + 0.001, -0.004, -0.34);
-    laptopGroup.add(dc);
-    addPort(-1, -0.14, 0.13, 0.028);
-    addPort(-1, 0.08, 0.13, 0.032, true);
-    addPort(-1, 0.27, 0.088, 0.02);
-    const jack = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.015, 0.015, 0.016, 14),
-      darkCavityMat
-    );
-    jack.rotation.z = Math.PI / 2;
-    jack.position.set(-baseW / 2 + 0.001, -0.004, 0.44);
-    laptopGroup.add(jack);
-    addPort(1, -0.22, 0.13, 0.032, true);
-    addPort(1, 0.02, 0.13, 0.032, true);
-    for (let i = 0; i < 24; i++) {
-      const rx = -1.32 + i * 0.115;
-      if (Math.abs(rx) < 0.12) continue;
-      const rearFin = new THREE.Mesh(
-        new THREE.BoxGeometry(0.062, 0.044, 0.018),
-        darkCavityMat
-      );
-      rearFin.position.set(rx, -0.004, -baseD / 2 - 0.002);
-      laptopGroup.add(rearFin);
-    }
-
-    // === 2. LOW-PROFILE MATTE CHICLET KEYS + PRINTED LEGENDS ===
-    const keyUnitGeo = new RoundedBoxGeometry(1, 0.01, 1, 2, 0.16);
-    const keyCapMat = new THREE.MeshStandardMaterial({
-      color: "#15181E",
-      metalness: 0.08,
-      roughness: 0.58,
-      envMapIntensity: 0.25,
-    });
-    const instancedKeys = new THREE.InstancedMesh(
-      keyUnitGeo,
-      keyCapMat,
-      keySpecs.length
-    );
-    const keyRestOffsets = new Float32Array(keySpecs.length);
-    const keyCurrentOffsets = new Float32Array(keySpecs.length);
-    const dummy = new THREE.Object3D();
-
-    keySpecs.forEach((k, i) => {
-      const restY = baseH / 2 + 0.0044;
-      keyRestOffsets[i] = restY;
-      keyCurrentOffsets[i] = restY;
-      dummy.position.set(k.x * baseW, restY, k.z * baseD);
-      dummy.scale.set(k.w * baseW * 0.94, 1, k.d * baseD * 0.92);
-      dummy.updateMatrix();
-      instancedKeys.setMatrixAt(i, dummy.matrix);
-    });
-    instancedKeys.instanceMatrix.needsUpdate = true;
-    laptopGroup.add(instancedKeys);
-
-    const legendsPlane = new THREE.Mesh(
-      new THREE.PlaneGeometry(baseW, baseD),
-      new THREE.MeshBasicMaterial({
-        map: legendsTex,
-        transparent: true,
-        depthWrite: false,
-      })
-    );
-    legendsPlane.rotation.x = -Math.PI / 2;
-    legendsPlane.position.y = baseH / 2 + 0.0102;
-    laptopGroup.add(legendsPlane);
-
-    const powerKeySpec = keySpecs.find((k) => k.isPower);
+    // Subtle tiny power status LED placed directly on the FBX's physical Power key
     const powerLedMat = new THREE.MeshStandardMaterial({
       color: "#38BDF8",
       emissive: new THREE.Color("#38BDF8"),
       emissiveIntensity: 1.6,
       roughness: 0.25,
     });
-    const powerLed = new THREE.Mesh(
-      new THREE.BoxGeometry(0.03, 0.0035, 0.011),
-      powerLedMat
-    );
-    if (powerKeySpec) {
-      powerLed.position.set(
-        powerKeySpec.x * baseW,
-        baseH / 2 + 0.0108,
-        powerKeySpec.z * baseD - powerKeySpec.d * baseD * 0.28
-      );
-    }
-    laptopGroup.add(powerLed);
 
-    // === 3. REALISTIC DUAL-KNUCKLE HINGE ===
-    const hingeMat = new THREE.MeshStandardMaterial({
-      color: "#181B22",
-      metalness: 0.78,
-      roughness: 0.26,
-      envMapIntensity: 0.88,
-    });
-    const knuckleGeo = new THREE.CylinderGeometry(0.036, 0.036, 0.34, 24);
-    knuckleGeo.rotateZ(Math.PI / 2);
-    [-1.22, 1.22].forEach((hx) => {
-      const knuckle = new THREE.Mesh(knuckleGeo, hingeMat);
-      knuckle.position.set(hx, 0.064, -1.195);
-      laptopGroup.add(knuckle);
-    });
-    const hingeSpine = new THREE.Mesh(
-      new RoundedBoxGeometry(2.16, 0.052, 0.074, 3, 0.022),
-      hingeMat
-    );
-    hingeSpine.position.set(0, 0.062, -1.195);
-    laptopGroup.add(hingeSpine);
+    // Track loaded FBX resources cleanly for disposal (including late-resolving loads)
+    let disposed = false;
+    let isModelReady = false;
+    let fbxRoot: THREE.Group | null = null;
+    let loadedTextures: THREE.Texture[] = [];
+    let displayMesh: THREE.Mesh | null = null;
+    let powerHitMesh: THREE.Mesh | null = null;
+    let keyboardHitMesh: THREE.Mesh | null = null;
+    let trackpadHitMesh: THREE.Mesh | null = null;
+    let interactiveHitMeshes: THREE.Object3D[] = [];
+    let hoverMeshes: THREE.Object3D[] = [];
+    const keySpecs = buildVictusKeySpecs();
 
-    // === 4. WIDER, THINNER LID + FLUSH 16:9 SCREEN + SATIN 3D BACK V ===
-    const lidPivot = new THREE.Group();
-    lidPivot.position.set(0, 0.068, -1.205);
-    lidPivot.rotation.x = -0.24;
-    laptopGroup.add(lidPivot);
-
-    const lidW = 3.62;
-    const lidH = 2.21;
-    const lidT = 0.042;
-
-    const lidShell = new THREE.Mesh(
-      new RoundedBoxGeometry(lidW, lidH, lidT, chassisSegs, 0.02),
-      [chassisSideMat, chassisSideMat, chassisSideMat, chassisSideMat, bezelMat, backLidMat]
-    );
-    lidShell.position.set(0, lidH / 2 + 0.02, 0);
-    lidShell.castShadow = true;
-    lidPivot.add(lidShell);
-
-    const dispW = 3.5;
-    const dispH = dispW * (9 / 16);
-    const displayMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(dispW, dispH),
-      screenMat
-    );
-    displayMesh.position.set(0, lidH + 0.02 - 0.062 - dispH / 2, lidT / 2 + 0.002);
-    lidPivot.add(displayMesh);
-
-    const camLens = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.015, 0.015, 0.004, 16),
-      new THREE.MeshStandardMaterial({
-        color: "#090B0E",
-        metalness: 0.95,
-        roughness: 0.08,
-      })
-    );
-    camLens.rotation.x = Math.PI / 2;
-    camLens.position.set(0, lidH - 0.014, lidT / 2 + 0.002);
-    lidPivot.add(camLens);
-    [-0.11, 0.11].forEach((mx) => {
-      const mic = new THREE.Mesh(new THREE.CircleGeometry(0.005, 12), darkCavityMat);
-      mic.position.set(mx, lidH - 0.014, lidT / 2 + 0.0025);
-      lidPivot.add(mic);
-    });
-
-    const createVGeometry = (scale: number, depth: number) => {
-      const shape = new THREE.Shape();
-      shape.moveTo(-0.075 * scale, 0.058 * scale);
-      shape.lineTo(0, -0.06 * scale);
-      shape.lineTo(0.075 * scale, 0.058 * scale);
-      shape.lineTo(0.047 * scale, 0.058 * scale);
-      shape.lineTo(0, -0.018 * scale);
-      shape.lineTo(-0.047 * scale, 0.058 * scale);
-      shape.closePath();
-      return new THREE.ExtrudeGeometry(shape, {
-        depth,
-        bevelEnabled: true,
-        bevelThickness: depth * 0.35,
-        bevelSize: depth * 0.25,
-        bevelSegments: 2,
+    const disposeObjectResources = (root: THREE.Object3D) => {
+      const geoSet = new Set<THREE.BufferGeometry>();
+      const matSet = new Set<THREE.Material>();
+      root.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          if (!geoSet.has(obj.geometry)) {
+            geoSet.add(obj.geometry);
+            obj.geometry.dispose();
+          }
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          mats.forEach((m) => {
+            if (!matSet.has(m)) {
+              matSet.add(m);
+              m.dispose();
+            }
+          });
+        }
       });
     };
 
-    const frontV = new THREE.Mesh(createVGeometry(0.84, 0.0022), satinChromeMat);
-    frontV.position.set(0, 0.106, lidT / 2 + 0.001);
-    lidPivot.add(frontV);
+    const texLoader = new THREE.TextureLoader();
+    const fbxLoader = new FBXLoader();
+    // Prevent FBXLoader from attempting relative fetches for embedded Maya|baseColor refs
+    fbxLoader.setResourcePath(`${FBX_TEX_BASE}/`);
 
-    const backV = new THREE.Mesh(createVGeometry(3.15, 0.006), satinChromeMat);
-    backV.rotation.y = Math.PI;
-    backV.position.set(0, lidH / 2 + 0.05, -lidT / 2 - 0.0015);
-    lidPivot.add(backV);
+    const loadTexture = (url: string) =>
+      new Promise<THREE.Texture>((resolve, reject) => {
+        texLoader.load(url, resolve, undefined, reject);
+      });
 
-    // === 5. DIRECT 3D RAYCASTING ===
+    const loadFbx = (url: string) =>
+      new Promise<THREE.Group>((resolve, reject) => {
+        fbxLoader.load(url, resolve, undefined, reject);
+      });
+
+    Promise.all([
+      loadFbx(FBX_MODEL_URL),
+      loadTexture(`${FBX_TEX_BASE}/texture_diff.png`),
+      loadTexture(`${FBX_TEX_BASE}/texture_metal.png`),
+      loadTexture(`${FBX_TEX_BASE}/texture_normal.png`),
+      loadTexture(`${FBX_TEX_BASE}/texture_occlusion.png`),
+      loadTexture(`${FBX_TEX_BASE}/texture_rough.png`),
+    ])
+      .then(([loadedGroup, diffTex, metalTex, normalTex, aoTex, roughTex]) => {
+        const textures = [diffTex, metalTex, normalTex, aoTex, roughTex];
+        if (disposed) {
+          disposeObjectResources(loadedGroup);
+          textures.forEach((t) => t.dispose());
+          return;
+        }
+
+        // Configure exact color spaces & UV channel (uv1 in this FBX is empty zeros!)
+        diffTex.colorSpace = THREE.SRGBColorSpace;
+        normalTex.colorSpace = THREE.NoColorSpace;
+        metalTex.colorSpace = THREE.NoColorSpace;
+        roughTex.colorSpace = THREE.NoColorSpace;
+        aoTex.colorSpace = THREE.NoColorSpace;
+        aoTex.channel = 0;
+
+        textures.forEach((t) => {
+          t.anisotropy = maxAniso;
+          t.needsUpdate = true;
+        });
+        loadedTextures = textures;
+
+        const chassisMaterial = new THREE.MeshStandardMaterial({
+          map: diffTex,
+          normalMap: isNarrowMobile ? null : normalTex,
+          normalScale: new THREE.Vector2(1, 1),
+          metalnessMap: metalTex,
+          metalness: 0.9,
+          roughnessMap: roughTex,
+          roughness: 1.0,
+          aoMap: aoTex,
+          aoMapIntensity: 0.85,
+          envMapIntensity: 0.72,
+          vertexColors: false,
+        });
+
+        // Shift raw FBX so its base sits centered on (0, 0, 0) with feet at y=0
+        loadedGroup.position.set(-RAW_BASE_CENTER_X, 0, -RAW_BASE_CENTER_Z);
+
+        let primaryMesh: THREE.Mesh | null = null;
+        loadedGroup.traverse((child) => {
+          if (!(child instanceof THREE.Mesh)) return;
+          // Laptops.fbx stores all-black vertex colors; remove so PBR lighting works
+          if (child.geometry.attributes.color) {
+            child.geometry.deleteAttribute("color");
+          }
+          // Replace Maya aiStandardSurface fallback material with our PBR maps
+          const oldMats = Array.isArray(child.material)
+            ? child.material
+            : [child.material];
+          oldMats.forEach((m) => m.dispose());
+
+          child.material = chassisMaterial;
+          child.castShadow = !isNarrowMobile;
+          child.receiveShadow = !isNarrowMobile;
+          if (!primaryMesh) primaryMesh = child;
+        });
+
+        fbxRoot = loadedGroup;
+        modelPivot.add(loadedGroup);
+
+        // Build exact live portfolio screen quad over the FBX's screen opening
+        if (primaryMesh) {
+          const screenGeo = createScreenQuadGeometry(primaryMesh);
+          const screenMesh = new THREE.Mesh(screenGeo, screenMat);
+          screenMesh.position.set(-RAW_BASE_CENTER_X, 0, -RAW_BASE_CENTER_Z);
+          displayMesh = screenMesh;
+          modelPivot.add(screenMesh);
+        }
+
+        // Invisible raycast-only hit regions aligned to the FBX's real deck features
+        const invisibleMat = new THREE.MeshBasicMaterial({
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+        });
+
+        const addDeckPlane = (
+          bounds: { minX: number; maxX: number; minZ: number; maxZ: number; y: number }
+        ) => {
+          const w = bounds.maxX - bounds.minX;
+          const d = bounds.maxZ - bounds.minZ;
+          const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), invisibleMat);
+          mesh.rotation.x = -Math.PI / 2;
+          mesh.position.set(
+            (bounds.minX + bounds.maxX) * 0.5 - RAW_BASE_CENTER_X,
+            bounds.y,
+            (bounds.minZ + bounds.maxZ) * 0.5 - RAW_BASE_CENTER_Z
+          );
+          modelPivot.add(mesh);
+          return mesh;
+        };
+
+        powerHitMesh = addDeckPlane(RAW_POWER_KEY);
+        keyboardHitMesh = addDeckPlane(RAW_KEYWELL);
+        trackpadHitMesh = addDeckPlane(RAW_TRACKPAD);
+
+        // Tiny glowing power indicator strip right above the physical Power key
+        const powerLed = new THREE.Mesh(
+          new THREE.BoxGeometry(0.46, 0.04, 0.14),
+          powerLedMat
+        );
+        powerLed.position.set(
+          (RAW_POWER_KEY.minX + RAW_POWER_KEY.maxX) * 0.5 - RAW_BASE_CENTER_X,
+          RAW_POWER_KEY.y + 0.04,
+          RAW_POWER_KEY.minZ + 0.24 - RAW_BASE_CENTER_Z
+        );
+        modelPivot.add(powerLed);
+
+        hoverMeshes = [displayMesh, powerHitMesh, keyboardHitMesh, trackpadHitMesh].filter(
+          (m): m is THREE.Mesh => m !== null
+        );
+        interactiveHitMeshes = [
+          ...hoverMeshes,
+          loadedGroup,
+        ];
+
+        isModelReady = true;
+        setModelReady(true);
+      })
+      .catch(() => {
+        if (!disposed) {
+          callbacksRef.current.onWebGLUnavailable();
+        }
+      });
+
+    // === DIRECT 3D RAYCASTING ===
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
     let activeTap: {
@@ -875,14 +848,6 @@ export function Victus3DViewer({
       maxDist: number;
     } | null = null;
     let lastTriggerMs = 0;
-    const hoverMeshes: THREE.Object3D[] = [displayMesh, instancedKeys, trackpadMesh];
-    const expandedHitMeshes: THREE.Object3D[] = [
-      instancedKeys,
-      displayMesh,
-      trackpadMesh,
-      baseMesh,
-      lidShell,
-    ];
 
     const getPointerNdc = (clientX: number, clientY: number) => {
       const rect = renderer.domElement.getBoundingClientRect();
@@ -925,7 +890,29 @@ export function Victus3DViewer({
       }
     };
 
-    // Pause cursor hover tilt while user is dragging OrbitControls
+    const handleKeyboardUvHit = (uv: THREE.Vector2) => {
+      // Map clicked UV on the FBX keywell directly to the closest Victus key spec
+      const nx = -0.442 + uv.x * (0.442 - -0.442);
+      const nz = -0.352 + (1 - uv.y) * (0.056 - -0.352);
+      let best: (typeof keySpecs)[number] | null = null;
+      let bestDist = Infinity;
+      for (const spec of keySpecs) {
+        const dx = nx - spec.x;
+        const dz = nz - spec.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < bestDist) {
+          bestDist = d2;
+          best = spec;
+        }
+      }
+      if (!best) return;
+      if (best.isPower) {
+        callbacksRef.current.onPowerToggle();
+      } else if (best.code) {
+        callbacksRef.current.onKeyPress(best.code);
+      }
+    };
+
     const onControlStart = () => {
       hoverRef.current.dragging = true;
     };
@@ -939,7 +926,6 @@ export function Victus3DViewer({
     const finePointerMq = window.matchMedia("(hover: hover) and (pointer: fine)");
 
     const onPointerDown = (e: PointerEvent) => {
-      // Only track the primary contact (ignore extra fingers during pinch/zoom)
       if (!e.isPrimary) {
         activeTap = null;
         return;
@@ -963,6 +949,8 @@ export function Victus3DViewer({
         if (d > activeTap.maxDist) activeTap.maxDist = d;
       }
 
+      if (!isModelReady) return;
+
       if (stateRef.current.isExpanded) {
         hoverRef.current.active = false;
         if (!stateRef.current.isInteractive) {
@@ -977,7 +965,6 @@ export function Victus3DViewer({
         return;
       }
 
-      // Cursor-only response: desktop fine-pointer mouse only, skip touch completely!
       if (e.pointerType !== "mouse" || !finePointerMq.matches || shouldReduceMotion) {
         hoverRef.current.active = false;
         return;
@@ -1017,13 +1004,10 @@ export function Victus3DViewer({
         Math.hypot(e.clientX - activeTap.startX, e.clientY - activeTap.startY)
       );
       activeTap = null;
-      // Treat as a tap ONLY when pointer moved less than 8px (360° drag preserved!)
-      if (moveDist >= 8) return;
+      if (moveDist >= 8 || !isModelReady) return;
 
       const now = performance.now();
       if (now - lastTriggerMs < 140) return;
-
-      // Ignore taps that originated on overlaid HTML controls (Close button, etc.)
       if (e.target !== dom) return;
 
       getPointerNdc(e.clientX, e.clientY);
@@ -1032,12 +1016,10 @@ export function Victus3DViewer({
       raycaster.setFromCamera(pointerNdc, camera);
 
       if (stateRef.current.phase === "idle") {
-        // Mobile/touch devices stay 360° orbit-only with passive screen display
         if (!stateRef.current.allowInteraction || e.pointerType !== "mouse") {
           return;
         }
-        // Recursive hit test across the ENTIRE laptop (all 360° angles & parts!)
-        if (raycaster.intersectObject(laptopGroup, true).length > 0) {
+        if (fbxRoot && raycaster.intersectObject(fbxRoot, true).length > 0) {
           lastTriggerMs = now;
           hoverRef.current.active = false;
           hoverRef.current.nx = 0;
@@ -1047,12 +1029,9 @@ export function Victus3DViewer({
         return;
       }
 
-      // Wait until the rotate-then-expand sequence completes before enabling screen/key clicks
-      if (!stateRef.current.isInteractive) {
-        return;
-      }
+      if (!stateRef.current.isInteractive) return;
 
-      const hits = raycaster.intersectObjects(expandedHitMeshes, false);
+      const hits = raycaster.intersectObjects(interactiveHitMeshes, true);
       if (hits.length === 0) {
         lastTriggerMs = now;
         callbacksRef.current.onBackdropClick();
@@ -1061,21 +1040,17 @@ export function Victus3DViewer({
 
       lastTriggerMs = now;
       const first = hits[0];
-      if (first.object === instancedKeys && typeof first.instanceId === "number") {
-        const spec = keySpecs[first.instanceId];
-        if (spec?.isPower) {
-          callbacksRef.current.onPowerToggle();
-        } else if (spec?.code) {
-          callbacksRef.current.onKeyPress(spec.code);
-        }
-      } else if (first.object === displayMesh && first.uv) {
+      if (displayMesh && first.object === displayMesh && first.uv) {
         handleScreenHit(first.uv);
-      } else if (first.object === trackpadMesh) {
+      } else if (powerHitMesh && first.object === powerHitMesh) {
+        callbacksRef.current.onPowerToggle();
+      } else if (trackpadHitMesh && first.object === trackpadHitMesh) {
         callbacksRef.current.onTrackpadClick();
+      } else if (keyboardHitMesh && first.object === keyboardHitMesh && first.uv) {
+        handleKeyboardUvHit(first.uv);
       }
     };
 
-    // Capture phase prevents OrbitControls pointer capture/propagation from swallowing taps
     dom.addEventListener("pointerdown", onPointerDown, true);
     dom.addEventListener("pointermove", onPointerMove, true);
     dom.addEventListener("pointerleave", onPointerLeave);
@@ -1091,7 +1066,6 @@ export function Victus3DViewer({
     });
     resizeObserver.observe(container);
 
-    // Pre-allocated animation & spring state (zero per-frame GC churn)
     const ledBootColor = new THREE.Color("#A855F7");
     const ledOnColor = new THREE.Color("#38BDF8");
     const ledOffColor = new THREE.Color("#22262E");
@@ -1123,13 +1097,11 @@ export function Victus3DViewer({
       elapsed += dt;
 
       const s = stateRef.current;
-      // Pause expensive GPU work when compact Hero canvas has scrolled offscreen
       if (!s.isVisible && !s.isExpanded) return;
       const h = hoverRef.current;
 
-      // Restrained cursor-following tilt & parallax (desktop mouse hover only, idle in compact view)
       const hoverEnabled =
-        !shouldReduceMotion && !s.isExpanded && !h.dragging && h.active;
+        isModelReady && !shouldReduceMotion && !s.isExpanded && !h.dragging && h.active;
       const targetRy = hoverEnabled ? h.nx * 0.11 : 0;
       const targetRx = hoverEnabled ? h.ny * 0.055 : 0;
       const targetPx = hoverEnabled ? h.nx * 0.065 : 0;
@@ -1141,7 +1113,6 @@ export function Victus3DViewer({
         springPos.px = 0;
         springPos.py = 0;
       } else {
-        // Critically damped spring — smooth gentle ease with zero bounce/overshoot
         updateSpring("rx", targetRx, 85, 18.5, dt);
         updateSpring("ry", targetRy, 85, 18.5, dt);
         updateSpring("px", targetPx, 85, 18.5, dt);
@@ -1149,65 +1120,61 @@ export function Victus3DViewer({
       }
 
       const idleFloatY =
-        !shouldReduceMotion && s.powerState !== "off" && !s.isExpanded
+        isModelReady && !shouldReduceMotion && s.powerState !== "off" && !s.isExpanded
           ? Math.sin(elapsed * 1.05) * 0.03
           : 0;
 
       laptopGroup.rotation.x = springPos.rx;
       laptopGroup.rotation.y = springPos.ry;
       laptopGroup.position.x = springPos.px;
-      laptopGroup.position.y = damp(laptopGroup.position.y, idleFloatY + springPos.py, 10, dt);
+      laptopGroup.position.y = damp(
+        laptopGroup.position.y,
+        idleFloatY + springPos.py,
+        10,
+        dt
+      );
 
-      // Subtle moving reflection light across upper lid/edges (kept off palm rest)
+      // Show desk & props ONLY in expanded interactive view
+      const targetDeskOpacity =
+        s.phase === "expanding" || s.phase === "interactive" ? 1 : 0;
+      if (shouldReduceMotion) {
+        deskOpacity = targetDeskOpacity;
+      } else {
+        deskOpacity = damp(
+          deskOpacity,
+          targetDeskOpacity,
+          targetDeskOpacity > deskOpacity ? 7.2 : 8.5,
+          dt
+        );
+        if (Math.abs(deskOpacity - targetDeskOpacity) < 0.004) {
+          deskOpacity = targetDeskOpacity;
+        }
+      }
+      deskScene.setOpacity(deskOpacity);
+      const heroShadowAlpha = isModelReady ? Math.max(0, 1 - deskOpacity) : 0;
+      contactShadow.visible = heroShadowAlpha > 0.004;
+      contactShadowMat.opacity = heroShadowAlpha;
+
       const sheenTargetX = hoverEnabled ? h.nx * 2.4 : 0.4;
-      const sheenTargetY = hoverEnabled ? 2.2 - h.ny * 1.1 : 2.5;
+      const sheenTargetY = hoverEnabled ? 2.4 - h.ny * 1.1 : 2.6;
       const sheenTargetInt = hoverEnabled ? 0.5 : 0.0;
       sheenLight.position.x = damp(sheenLight.position.x, sheenTargetX, 7.5, dt);
       sheenLight.position.y = damp(sheenLight.position.y, sheenTargetY, 7.5, dt);
       sheenLight.intensity = damp(sheenLight.intensity, sheenTargetInt, 6.5, dt);
 
-      // Frame-rate-independent physical keycap depression
-      let keysDirty = false;
-      for (let i = 0; i < keySpecs.length; i++) {
-        const spec = keySpecs[i];
-        const isDown =
-          s.pressedKeyCode !== null &&
-          spec.code !== undefined &&
-          spec.code.toLowerCase() === s.pressedKeyCode.toLowerCase();
-        const goalY = isDown ? keyRestOffsets[i] - 0.0068 : keyRestOffsets[i];
-        const nextY = damp(keyCurrentOffsets[i], goalY, 26, dt);
-        if (Math.abs(nextY - keyCurrentOffsets[i]) > 0.00018) {
-          keyCurrentOffsets[i] = nextY;
-          dummy.position.set(spec.x * baseW, nextY, spec.z * baseD);
-          dummy.scale.set(spec.w * baseW * 0.94, 1, spec.d * baseD * 0.92);
-          dummy.updateMatrix();
-          instancedKeys.setMatrixAt(i, dummy.matrix);
-          keysDirty = true;
-        }
-      }
-      if (keysDirty) instancedKeys.instanceMatrix.needsUpdate = true;
-
-      // Smooth emissive & restrained keyboard RGB transitions
       const isLit = s.powerState === "on" || s.powerState === "booting";
-      deckTopMat.emissiveIntensity = damp(
-        deckTopMat.emissiveIntensity,
-        s.powerState === "on" ? 0.42 : s.powerState === "booting" ? 0.28 : 0.0,
-        7.5,
-        dt
-      );
       screenMat.emissiveIntensity = damp(
         screenMat.emissiveIntensity,
-        isLit ? 0.76 : 0.05,
+        isLit ? 0.78 : 0.05,
         8,
         dt
       );
-      cyanBounce.intensity = damp(cyanBounce.intensity, isLit ? 0.14 : 0.02, 7, dt);
-      purpleBounce.intensity = damp(purpleBounce.intensity, isLit ? 0.12 : 0.02, 7, dt);
+      cyanBounce.intensity = damp(cyanBounce.intensity, isLit ? 0.12 : 0.02, 7, dt);
+      purpleBounce.intensity = damp(purpleBounce.intensity, isLit ? 0.1 : 0.02, 7, dt);
 
       if (s.powerState === "booting") {
         powerLedMat.emissive.copy(ledBootColor);
         powerLedMat.emissiveIntensity = 1.2 + Math.sin(elapsed * 8) * 0.7;
-        // Throttle canvas upload to ~30fps during boot for silky frame times
         if (now - lastBootDraw > 32) {
           lastBootDraw = now;
           const progress = Math.min(1, (now - s.bootStart) / 1100);
@@ -1228,7 +1195,6 @@ export function Victus3DViewer({
         powerLedMat.emissiveIntensity = 0.0;
       }
 
-      // Pre-allocated spherical work vars
       const tween = cameraTweenRef.current;
       if (tween.active) {
         if (shouldReduceMotion) {
@@ -1271,6 +1237,7 @@ export function Victus3DViewer({
     animId = requestAnimationFrame(animate);
 
     return () => {
+      disposed = true;
       cancelAnimationFrame(animId);
       resizeObserver.disconnect();
       controls.removeEventListener("start", onControlStart);
@@ -1282,26 +1249,12 @@ export function Victus3DViewer({
       dom.removeEventListener("pointercancel", onPointerCancel, true);
       dom.removeEventListener("pointerup", onPointerUp, true);
       controls.dispose();
-      scene.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) {
-          obj.geometry.dispose();
-          if (Array.isArray(obj.material)) {
-            obj.material.forEach((m) => m.dispose());
-          } else {
-            obj.material.dispose();
-          }
-        }
-      });
+      deskScene.dispose();
+      scene.remove(deskScene.group);
+      disposeObjectResources(scene);
+      loadedTextures.forEach((t) => t.dispose());
       renderer.dispose();
       envTex.dispose();
-      metalTex.dispose();
-      bumpTex.dispose();
-      roughTex.dispose();
-      backLidTex.dispose();
-      bottomTex.dispose();
-      deckMapTex.dispose();
-      deckEmissiveTex.dispose();
-      legendsTex.dispose();
       screenTex.dispose();
       shadowTex.dispose();
       if (dom.parentElement === container) {
@@ -1315,27 +1268,46 @@ export function Victus3DViewer({
   }, [shouldReduceMotion]);
 
   return (
-    <div
-      ref={mountRef}
-      role={allowInteraction ? "button" : "img"}
-      tabIndex={allowInteraction && !isExpanded ? 0 : -1}
-      aria-label={
-        allowInteraction
-          ? "Interactive 3D HP Victus laptop — drag to rotate 360 degrees, click to interact"
-          : "3D HP Victus laptop displaying Shriyansh Soni's portfolio — drag to rotate 360 degrees"
-      }
-      onKeyDown={(event) => {
-        if (
-          allowInteraction &&
-          !isExpanded &&
-          (event.key === "Enter" || event.key === " ")
-        ) {
-          event.preventDefault();
-          callbacksRef.current.onActivate();
+    <div className="relative h-full w-full">
+      <div
+        ref={mountRef}
+        role={allowInteraction ? "button" : "img"}
+        tabIndex={allowInteraction && !isExpanded ? 0 : -1}
+        aria-label={
+          allowInteraction
+            ? "Interactive 3D HP Victus laptop — drag to rotate 360 degrees, click to interact"
+            : "3D HP Victus laptop displaying Shriyansh Soni's portfolio — drag to rotate 360 degrees"
         }
-      }}
-      className={`h-full w-full touch-none border-0 outline-none focus:outline-none focus-visible:outline-1 focus-visible:outline-offset-[-8px] focus-visible:outline-[#D7E2EA]/25 ${isExpanded ? "cursor-default" : "cursor-grab active:cursor-grabbing"
-        }`}
-    />
+        onKeyDown={(event) => {
+          if (
+            allowInteraction &&
+            !isExpanded &&
+            (event.key === "Enter" || event.key === " ")
+          ) {
+            event.preventDefault();
+            callbacksRef.current.onActivate();
+          }
+        }}
+        className={`h-full w-full touch-none border-0 outline-none focus:outline-none focus-visible:outline-1 focus-visible:outline-offset-[-8px] focus-visible:outline-[#D7E2EA]/25 transition-opacity duration-300 ${
+          modelReady ? "opacity-100" : "opacity-0"
+        } ${isExpanded ? "cursor-default" : "cursor-grab active:cursor-grabbing"}`}
+      />
+
+      {!modelReady && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 text-xs uppercase tracking-[0.22em] text-[#BBCCD7]/60"
+        >
+          <span
+            aria-hidden="true"
+            className={`h-6 w-6 rounded-full border-2 border-[#BBCCD7]/20 border-t-[#BBCCD7]/80 ${
+              shouldReduceMotion ? "" : "animate-spin"
+            }`}
+          />
+          <span>Loading 3D laptop…</span>
+        </div>
+      )}
+    </div>
   );
 }
