@@ -11,13 +11,18 @@ const kanit = Kanit({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_META.siteUrl),
   title: SITE_META.title,
   description: SITE_META.description,
+  alternates: {
+    canonical: SITE_META.siteUrl,
+  },
   openGraph: {
     type: "website",
+    url: SITE_META.siteUrl,
     title: SITE_META.title,
     description: SITE_META.description,
-    siteName: SITE_META.title,
+    siteName: SITE_META.fullName,
   },
   twitter: {
     card: "summary_large_image",

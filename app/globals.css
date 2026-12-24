@@ -35,13 +35,6 @@ body {
 }
 
 /* Signature cool metallic display heading gradient */
-.text-gradient-steel {
-  background-image: linear-gradient(180deg, #bbccd7 0%, #646973 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
 .text-gradient-steel-x {
   background-image: linear-gradient(90deg, #646973 0%, #bbccd7 100%);
   -webkit-background-clip: text;
@@ -49,10 +42,28 @@ body {
   color: transparent;
 }
 
+/* Seamless editorial tagline marquee */
+@keyframes marqueeLoop {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.animate-marquee-loop {
+  animation: marqueeLoop 34s linear infinite;
+}
+
 /* Reduced motion accessibility rule */
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto !important;
+  }
+
+  .animate-marquee-loop {
+    animation-play-state: paused !important;
   }
 
   *,

@@ -1,253 +1,202 @@
-export interface PortfolioImage {
-  readonly src: string;
-  readonly fallbackSrc: string;
-  readonly alt: string;
-  readonly className?: string;
-}
-
-export interface ServiceItem {
-  readonly index: string;
-  readonly name: string;
-  readonly description: string;
-}
-
-export interface ProjectItem {
-  readonly index: string;
-  readonly category: "Client" | "Personal";
-  readonly title: string;
-  readonly description: string;
-  readonly href: string;
-  readonly images: {
-    readonly topLeft: PortfolioImage;
-    readonly bottomLeft: PortfolioImage;
-    readonly right: PortfolioImage;
-  };
-}
-
 export interface NavItem {
   readonly label: string;
   readonly href: string;
 }
 
+export interface FocusArea {
+  readonly index: string;
+  readonly title: string;
+  readonly description: string;
+  readonly exploringNote: string;
+}
+
+export interface PortfolioProject {
+  readonly index: string;
+  readonly status: string;
+  readonly category: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly timeline: string;
+  readonly stack: readonly string[];
+  readonly repoUrl: string;
+}
+
+export interface JourneyMilestone {
+  readonly year: string;
+  readonly phase: string;
+  readonly title: string;
+  readonly description: string;
+  readonly status: "past" | "current" | "future";
+}
+
+export interface ContactChannel {
+  readonly index: string;
+  readonly label: string;
+  readonly value: string;
+  readonly href: string;
+  readonly isExternal: boolean;
+}
+
+const START_YEAR = 2025;
+const END_YEAR = 2029;
+const CURRENT_CALENDAR_YEAR = 2026;
+const IS_SECOND_YEAR = CURRENT_CALENDAR_YEAR === 2026;
+
 export const SITE_META = {
-  name: "Jack",
-  title: "Jack — 3D Creator",
+  fullName: "Shriyansh Soni",
+  shortName: "Shriyansh",
+  role: "B.Tech Student & Developer",
+  title: "Shriyansh Soni — B.Tech Student & Developer",
   description:
-    "A 3D creator driven by crafting striking and unforgettable projects across 3D modeling, rendering, motion design, branding, and web design.",
-  email: "hello@jack3d.studio",
+    "Personal developer portfolio of Shriyansh Soni, a B.Tech student and developer (2025–2029). I build. I learn. I experiment.",
+  tagline: "I build. I learn. I experiment.",
+  journeyRange: `${START_YEAR}–${END_YEAR}`,
+  academicYearLabel: IS_SECOND_YEAR ? "2nd Year · 2026" : `${START_YEAR}–${END_YEAR}`,
+  aboutCopy:
+    "I’m a B.Tech student and developer focused on learning how things work, building useful digital experiences, and improving through real projects and experimentation.",
+  siteUrl: "https://portfolio-psi-cyan-sax901cl8v.vercel.app/",
+  githubUrl: "https://github.com/shriyanshsoni024-boop",
+  portfolioRepoUrl: "https://github.com/shriyanshsoni024-boop/portfolio",
+  linkedinUrl: "https://linkedin.com/in/shriyansh-soni-306344378",
+  email: "shriyanshsoni024@gmail.com",
 } as const;
 
 export const NAV_ITEMS: readonly NavItem[] = [
   { label: "About", href: "#about" },
-  { label: "Price", href: "#services" },
-  { label: "Projects", href: "#projects" },
+  { label: "Build", href: "#what-i-build" },
+  { label: "Work", href: "#work" },
+  { label: "Journey", href: "#journey" },
   { label: "Contact", href: "#contact" },
 ] as const;
 
-/**
- * Supplied hero portrait URL from the prompt.
- * Falls back cleanly to a generated studio 3D sculpture if remote loading fails.
- */
-export const HERO_PORTRAIT: PortfolioImage = {
-  src: "https://shrug-person-78902957.figma.site/_components/v2/d24c01ad3a56fc65e942a1f501eb73db42d7cf9a/Rectangle_40443.81459862.png",
-  fallbackSrc: "/images/about-object.jpg",
-  alt: "Portrait of Jack, 3D creator",
-};
-
-/**
- * Marquee showcase items: 21 slots total (11 in row one, 10 in row two).
- * NOTE: The reference brief's 21 remote image URLs were not provided in the request.
- * Local generated 3D renders fill every slot cleanly and can be swapped 1:1 with remote URLs here.
- */
-const LOCAL_SHOWCASE_POOL: readonly PortfolioImage[] = [
-  {
-    src: "/images/project-nextlevel-main.jpg",
-    fallbackSrc: "/images/project-nextlevel-main.jpg",
-    alt: "Futuristic dark glass monolith encircled by floating chrome rings",
-  },
-  {
-    src: "/images/about-object.jpg",
-    fallbackSrc: "/images/about-object.jpg",
-    alt: "Twisted brushed-chrome and frosted-glass 3D torus knot",
-  },
-  {
-    src: "/images/project-aura-main.jpg",
-    fallbackSrc: "/images/project-aura-main.jpg",
-    alt: "Minimalist frosted-glass vessel and glowing alabaster sphere",
-  },
-  {
-    src: "/images/about-moon.jpg",
-    fallbackSrc: "/images/about-moon.jpg",
-    alt: "Sculpted matte pale-gray 3D cratered moon sphere",
-  },
-  {
-    src: "/images/project-solaris-main.jpg",
-    fallbackSrc: "/images/project-solaris-main.jpg",
-    alt: "Dark eclipse sphere surrounded by metallic gold and silver orbital rings",
-  },
-  {
-    src: "/images/about-lego.jpg",
-    fallbackSrc: "/images/about-lego.jpg",
-    alt: "Interlocking silver, titanium, and smoked-glass 3D geometric blocks",
-  },
-  {
-    src: "/images/about-group.jpg",
-    fallbackSrc: "/images/about-group.jpg",
-    alt: "Floating cluster of matte spheres, aluminum cubes, and frosted rings",
-  },
-] as const;
-
-export const MARQUEE_ROW_ONE: readonly PortfolioImage[] = Array.from(
-  { length: 11 },
-  (_, i) => LOCAL_SHOWCASE_POOL[i % LOCAL_SHOWCASE_POOL.length]
-);
-
-export const MARQUEE_ROW_TWO: readonly PortfolioImage[] = Array.from(
-  { length: 10 },
-  (_, i) => LOCAL_SHOWCASE_POOL[(i + 3) % LOCAL_SHOWCASE_POOL.length]
-);
-
-/**
- * Four decorative 3D assets positioned around the About section corners.
- * NOTE: Reference brief URLs were not included in the request; local cohesive 3D renders are used.
- */
-export const ABOUT_DECOR_ASSETS = {
-  moon: {
-    src: "/images/about-moon.jpg",
-    fallbackSrc: "/images/about-moon.jpg",
-    alt: "Decorative 3D moon sculpture",
-  },
-  object: {
-    src: "/images/about-object.jpg",
-    fallbackSrc: "/images/about-object.jpg",
-    alt: "Decorative abstract chrome 3D torus knot",
-  },
-  lego: {
-    src: "/images/about-lego.jpg",
-    fallbackSrc: "/images/about-lego.jpg",
-    alt: "Decorative interlocking geometric 3D blocks",
-  },
-  group: {
-    src: "/images/about-group.jpg",
-    fallbackSrc: "/images/about-group.jpg",
-    alt: "Decorative floating cluster of 3D shapes",
-  },
-} as const;
-
-export const ABOUT_COPY =
-  "With more than five years of experience in design, I focus on branding, web design, and user experience. I truly enjoy working with businesses that aim to stand out and present their best image. Let’s build something incredible together!";
-
-export const SERVICES: readonly ServiceItem[] = [
+export const FOCUS_AREAS: readonly FocusArea[] = [
   {
     index: "01",
-    name: "3D Modeling",
+    title: "Web Development",
     description:
-      "Detailed objects, characters, and environments for games, products, and visualizations.",
+      "Building responsive, accessible web interfaces while deepening my grasp of modern frontend architecture.",
+    exploringNote:
+      "Going deeper into modern React, Next.js App Router, layout craft, and clean responsive design.",
   },
   {
     index: "02",
-    name: "Rendering",
+    title: "Software Development",
     description:
-      "Photorealistic renders with custom lighting, textures, and materials.",
+      "Strengthening programming fundamentals, problem solving, and practical software engineering habits.",
+    exploringNote:
+      "Practicing structured code, data structures, debugging workflows, and maintainable project architecture.",
   },
   {
     index: "03",
-    name: "Motion Design",
+    title: "Linux / Systems",
     description:
-      "Dynamic animation and motion graphics for brands and digital experiences.",
+      "Exploring Linux environments, command-line workflows, shell scripting, and how systems operate underneath.",
+    exploringNote:
+      "Spending more time in the terminal, learning operating system concepts, and automating small tasks.",
   },
   {
     index: "04",
-    name: "Branding",
+    title: "APIs & Backend",
     description:
-      "Memorable visual identities, from logos to complete brand systems.",
+      "Learning how applications communicate through APIs, handle data, and power reliable backend workflows.",
+    exploringNote:
+      "Understanding REST fundamentals, server-side logic, data modeling, and connecting frontends to APIs.",
   },
   {
     index: "05",
-    name: "Web Design",
+    title: "AI / ML",
     description:
-      "Modern, conversion-focused websites with careful layout, typography, and user experience.",
+      "Exploring artificial intelligence and machine learning concepts through learning tracks and future experiments.",
+    exploringNote:
+      "Building intuition around core ML ideas and where practical AI tools genuinely help solve problems.",
+  },
+  {
+    index: "06",
+    title: "Experimentation",
+    description:
+      "Testing new tools, ideas, and workflows through focused experiments to learn by actually building.",
+    exploringNote:
+      "Trying unfamiliar technologies early and turning small curiosity-driven prototypes into real lessons.",
   },
 ] as const;
 
-/**
- * Three featured sticky scroll-stacking projects.
- * NOTE: Reference brief URLs were not included in the request; local cohesive 3D renders are used.
- */
-export const PROJECTS: readonly ProjectItem[] = [
+export const SELECTED_PROJECTS: readonly PortfolioProject[] = [
   {
     index: "01",
-    category: "Client",
-    title: "Nextlevel Studio",
+    status: "Currently Building",
+    category: "Personal Build",
+    title: "Personal Portfolio",
+    summary:
+      "My first documented project of the B.Tech journey — built with Next.js, React, TypeScript, Tailwind CSS, and Framer Motion to share what I learn, build, and explore from 2025 to 2029.",
+    timeline: "2025–2029",
+    stack: ["Next.js 16", "React 19", "TypeScript", "Tailwind CSS", "Framer Motion"],
+    repoUrl: "https://github.com/shriyanshsoni024-boop/portfolio",
+  },
+] as const;
+
+export const JOURNEY_MILESTONES: readonly JourneyMilestone[] = [
+  {
+    year: "2025",
+    phase: "1st Year",
+    title: "Foundation",
     description:
-      "Architectural monoliths, brushed alloy textures, and metallic orbital forms crafted for a next-generation creative studio launch.",
-    href: "#contact",
-    images: {
-      topLeft: {
-        src: "/images/about-lego.jpg",
-        fallbackSrc: "/images/about-lego.jpg",
-        alt: "Nextlevel Studio interlocking titanium and smoked-glass blocks study",
-      },
-      bottomLeft: {
-        src: "/images/about-object.jpg",
-        fallbackSrc: "/images/about-object.jpg",
-        alt: "Nextlevel Studio brushed chrome torus knot study",
-      },
-      right: {
-        src: "/images/project-nextlevel-main.jpg",
-        fallbackSrc: "/images/project-nextlevel-main.jpg",
-        alt: "Nextlevel Studio hero dark glass monolith with floating chrome rings",
-      },
-    },
+      "Starting the B.Tech journey. Building fundamentals, exploring technology, and learning how to learn effectively.",
+    status: "past",
+  },
+  {
+    year: "2026",
+    phase: IS_SECOND_YEAR ? "2nd Year · Current" : "2nd Year",
+    title: "Building",
+    description:
+      "Turning fundamentals into real projects. Building, experimenting, and developing stronger technical instincts.",
+    status: IS_SECOND_YEAR ? "current" : "past",
+  },
+  {
+    year: "2027",
+    phase: "3rd Year · Ahead",
+    title: "Exploring",
+    description:
+      "Going deeper into software development, systems, APIs, and the areas that genuinely hold my curiosity.",
+    status: "future",
+  },
+  {
+    year: "2028",
+    phase: "4th Year · Ahead",
+    title: "Engineering",
+    description:
+      "Applying everything learned across the degree to larger, more thoughtful engineering problems.",
+    status: "future",
+  },
+  {
+    year: "2029",
+    phase: "B.Tech Complete · Ahead",
+    title: "Next Chapter",
+    description:
+      "Carrying the foundation, projects, and curiosity built over four years into the next stage.",
+    status: "future",
+  },
+] as const;
+
+export const CONTACT_CHANNELS: readonly ContactChannel[] = [
+  {
+    index: "01",
+    label: "Email",
+    value: "shriyanshsoni024@gmail.com",
+    href: "mailto:shriyanshsoni024@gmail.com",
+    isExternal: false,
   },
   {
     index: "02",
-    category: "Personal",
-    title: "Aura Brand Identity",
-    description:
-      "A tactile visual exploration pairing frosted glass vessels, alabaster warmth, and balanced studio geometry.",
-    href: "#contact",
-    images: {
-      topLeft: {
-        src: "/images/about-group.jpg",
-        fallbackSrc: "/images/about-group.jpg",
-        alt: "Aura Brand Identity sculptural cluster of matte shapes and glass rings",
-      },
-      bottomLeft: {
-        src: "/images/about-moon.jpg",
-        fallbackSrc: "/images/about-moon.jpg",
-        alt: "Aura Brand Identity textured matte lunar sphere study",
-      },
-      right: {
-        src: "/images/project-aura-main.jpg",
-        fallbackSrc: "/images/project-aura-main.jpg",
-        alt: "Aura Brand Identity frosted-glass vessel and glowing alabaster sphere",
-      },
-    },
+    label: "GitHub",
+    value: "github.com/shriyanshsoni024-boop",
+    href: "https://github.com/shriyanshsoni024-boop",
+    isExternal: true,
   },
   {
     index: "03",
-    category: "Client",
-    title: "Solaris Digital",
-    description:
-      "Orbital metallic geometry and dark obsidian optics designed to anchor an immersive digital campaign and product reveal.",
-    href: "#contact",
-    images: {
-      topLeft: {
-        src: "/images/about-moon.jpg",
-        fallbackSrc: "/images/about-moon.jpg",
-        alt: "Solaris Digital high-contrast cratered sphere rim-light study",
-      },
-      bottomLeft: {
-        src: "/images/about-object.jpg",
-        fallbackSrc: "/images/about-object.jpg",
-        alt: "Solaris Digital frosted glass and brushed chrome reflection study",
-      },
-      right: {
-        src: "/images/project-solaris-main.jpg",
-        fallbackSrc: "/images/project-solaris-main.jpg",
-        alt: "Solaris Digital dark eclipse sphere with metallic orbital rings",
-      },
-    },
+    label: "LinkedIn",
+    value: "linkedin.com/in/shriyansh-soni-306344378",
+    href: "https://linkedin.com/in/shriyansh-soni-306344378",
+    isExternal: true,
   },
 ] as const;
