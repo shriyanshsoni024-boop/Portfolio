@@ -153,7 +153,6 @@ export function HeroLaptopVisual(): JSX.Element {
   const keyFlashTimerRef = useRef<number | null>(null);
 
   const shouldReduceMotion = useReducedMotion();
-  const [canHover, setCanHover] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
   const [powerState, setPowerState] = useState<PowerState>("on");
   const [activeSection, setActiveSection] = useState<ScreenSectionId>("home");
@@ -170,14 +169,6 @@ export function HeroLaptopVisual(): JSX.Element {
   const rotateY = useSpring(rawRotateY, { stiffness: 120, damping: 20, mass: 0.7 });
   const shiftX = useSpring(rawShiftX, { stiffness: 120, damping: 20, mass: 0.7 });
   const shiftY = useSpring(rawShiftY, { stiffness: 120, damping: 20, mass: 0.7 });
-
-  useEffect(() => {
-    const mq = window.matchMedia("(hover: hover) and (pointer: fine)");
-    const update = () => setCanHover(mq.matches);
-    update();
-    mq.addEventListener("change", update);
-    return () => mq.removeEventListener("change", update);
-  }, []);
 
   useEffect(() => {
     return () => {
@@ -453,7 +444,11 @@ export function HeroLaptopVisual(): JSX.Element {
   );
 
   const handleCompactPointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    if (!canHover || shouldReduceMotion || isExpanded || !triggerRef.current)
+    if (
+      (event.pointerType !== "mouse" && event.pointerType !== "pen") ||
+      isExpanded ||
+      !triggerRef.current
+    )
       return;
     const rect = triggerRef.current.getBoundingClientRect();
     const normX = Math.max(
@@ -464,10 +459,14 @@ export function HeroLaptopVisual(): JSX.Element {
       -1,
       Math.min(1, (event.clientY - (rect.top + rect.height / 2)) / (rect.height / 2))
     );
-    rawRotateY.set(normX * 5.5);
-    rawRotateX.set(-normY * 3.5);
-    rawShiftX.set(normX * 6);
-    rawShiftY.set(normY * 4);
+    // Strong enough to read as real depth while staying comfortable. Reduced
+    // motion keeps a smaller cursor response and disables the idle float below.
+    const tilt = shouldReduceMotion ? 4 : 11;
+    const drift = shouldReduceMotion ? 0 : 10;
+    rawRotateY.set(normX * tilt);
+    rawRotateX.set(-normY * (shouldReduceMotion ? 3 : 8));
+    rawShiftX.set(normX * drift);
+    rawShiftY.set(normY * (shouldReduceMotion ? 0 : 6));
   };
 
   const isLit = powerState === "on" || powerState === "booting";
@@ -490,7 +489,7 @@ export function HeroLaptopVisual(): JSX.Element {
         }}
         onPointerMove={handleCompactPointerMove}
         onPointerLeave={resetTilt}
-        style={{ perspective: 1200 }}
+        style={{ perspective: 1000, perspectiveOrigin: "50% 55%" }}
         className="group relative mx-auto w-full max-w-[340px] cursor-pointer rounded-3xl px-2 pb-2 pt-1 outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] focus-visible:ring-offset-4 focus-visible:ring-offset-[#0C0C0C] sm:max-w-[500px] md:max-w-[550px] lg:max-w-[600px]"
       >
         {/* Subtle ambient cyan/violet glow under chassis */}
@@ -517,7 +516,7 @@ export function HeroLaptopVisual(): JSX.Element {
           {/* Subtle cursor-following 3D tilt wrapper */}
           <motion.div
             style={
-              canHover && !shouldReduceMotion && !isExpanded
+              !isExpanded
                 ? {
                     rotateX,
                     rotateY,
