@@ -21,6 +21,7 @@ export default function Home(): JSX.Element {
         <JourneySection />
         <CurrentlyExploringSection />
         <ContactSection />
+
       </main>
     </MotionProvider>
   );

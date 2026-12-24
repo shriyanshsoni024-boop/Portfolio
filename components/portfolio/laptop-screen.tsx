@@ -47,6 +47,8 @@ export const SCREEN_SECTIONS: readonly {
 ] as const;
 
 interface LaptopScreenProps {
+  readonly instanceId: "compact" | "expanded";
+  readonly mode: "compact" | "expanded";
   readonly powerState: PowerState;
   readonly activeSection: ScreenSectionId;
   readonly onSelectSection: (section: ScreenSectionId) => void;
@@ -66,6 +68,8 @@ interface LaptopScreenProps {
  * idle ambient wave accent, and an interactive command input bar.
  */
 export function LaptopScreen({
+  instanceId,
+  mode,
   powerState,
   activeSection,
   onSelectSection,
@@ -82,6 +86,7 @@ export function LaptopScreen({
   const isBooting = powerState === "booting";
   const isOff = powerState === "off";
   const isOn = powerState === "on";
+  const isCompact = mode === "compact";
 
   // Smoothly scroll the targeted section into view inside the mini screen
   useEffect(() => {
@@ -99,14 +104,18 @@ export function LaptopScreen({
   }, [activeSection, isOn, scrollContainerRef, shouldReduceMotion]);
 
   return (
-    <div className="relative flex aspect-[16/9.6] w-full flex-col overflow-hidden rounded-[6px] bg-[#0B0D11] text-[#D7E2EA] ring-1 ring-white/[0.06] sm:rounded-[8px]">
-      {/* Subtle diagonal anti-glare glass sheen across the display */}
+    <div
+      className={`relative flex aspect-[16/9.8] w-full flex-col overflow-hidden rounded-[5px] bg-[#0B0D11] text-[#D7E2EA] ring-1 ring-white/[0.08] sm:rounded-[7px] ${
+        isCompact ? "pointer-events-none" : ""
+      }`}
+    >
+      {/* Subtle diagonal anti-glare glass reflection across display */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 z-40 opacity-[0.06]"
+        className="pointer-events-none absolute inset-0 z-40 opacity-[0.09]"
         style={{
           background:
-            "linear-gradient(128deg, rgba(255,255,255,0.5) 0%, rgba(255,255,255,0) 36%, rgba(255,255,255,0) 100%)",
+            "linear-gradient(124deg, rgba(255,255,255,0.45) 0%, rgba(255,255,255,0.12) 18%, rgba(255,255,255,0) 40%, rgba(255,255,255,0) 100%)",
         }}
       />
 
@@ -116,7 +125,7 @@ export function LaptopScreen({
         transition={{ duration: shouldReduceMotion ? 0.01 : 0.35 }}
         aria-hidden={!isOn}
         className={`relative z-10 flex h-full w-full flex-col ${
-          isOn ? "pointer-events-auto" : "pointer-events-none"
+          isOn && !isCompact ? "pointer-events-auto" : "pointer-events-none"
         }`}
       >
         {/* Ambient cyan/violet wave glow inside screen matching Victus references */}
@@ -177,7 +186,7 @@ export function LaptopScreen({
                   {item.label}
                   {isActive && (
                     <motion.span
-                      layoutId="laptop-nav-underline"
+                      layoutId={`laptop-nav-underline-${instanceId}`}
                       transition={{ type: "spring", stiffness: 420, damping: 32 }}
                       className="absolute inset-x-1 -bottom-[1px] h-[1.5px] rounded-full bg-gradient-to-r from-[#38BDF8] to-[#A855F7]"
                     />
@@ -202,9 +211,11 @@ export function LaptopScreen({
         {/* Scrollable Mini Portfolio Viewport */}
         <div
           ref={scrollContainerRef}
-          tabIndex={isOn ? 0 : -1}
+          tabIndex={isOn && !isCompact ? 0 : -1}
           aria-label="Interactive mini portfolio screen"
-          className="relative z-10 flex-1 overflow-y-auto scroll-smooth px-3 pb-3 pt-2 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[#38BDF8]/60 sm:px-5 sm:pb-4 sm:pt-3 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-white/15 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-1"
+          className={`relative z-10 flex-1 scroll-smooth px-3 pb-3 pt-2 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[#38BDF8]/60 sm:px-5 sm:pb-4 sm:pt-3 [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-white/15 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar]:w-1 ${
+            isCompact ? "overflow-hidden" : "overflow-y-auto"
+          }`}
         >
           {/* 1. HOME */}
           <div
@@ -483,7 +494,8 @@ export function LaptopScreen({
             value={terminalInput}
             onChange={(event) => onTerminalChange(event.target.value)}
             onKeyDown={onTerminalKeyDown}
-            disabled={!isOn}
+            disabled={!isOn || isCompact}
+            tabIndex={isOn && !isCompact ? 0 : -1}
             spellCheck={false}
             autoComplete="off"
             aria-label="Interactive laptop terminal input"
@@ -525,14 +537,20 @@ export function LaptopScreen({
               aria-hidden="true"
             >
               <defs>
-                <linearGradient id="victusBootGrad" x1="0" y1="0" x2="64" y2="48">
+                <linearGradient
+                  id={`victusBootGrad-${instanceId}`}
+                  x1="0"
+                  y1="0"
+                  x2="64"
+                  y2="48"
+                >
                   <stop offset="0%" stopColor="#38BDF8" />
                   <stop offset="100%" stopColor="#A855F7" />
                 </linearGradient>
               </defs>
               <path
                 d="M8 8L32 42L56 8H45L32 27L19 8H8Z"
-                fill="url(#victusBootGrad)"
+                fill={`url(#victusBootGrad-${instanceId})`}
               />
             </svg>
 
@@ -569,15 +587,18 @@ export function LaptopScreen({
           >
             <button
               type="button"
-              onClick={onPowerOn}
+              onClick={(event) => {
+                event.stopPropagation();
+                onPowerOn();
+              }}
               aria-label="Power on laptop"
-              className="group flex flex-col items-center gap-2.5 rounded-2xl px-5 py-4 transition-colors hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]"
+              className="pointer-events-auto group flex flex-col items-center gap-2 rounded-2xl px-4 py-3 transition-colors hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] sm:gap-2.5 sm:px-5 sm:py-4"
             >
-              <span className="flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-white/[0.04] text-[#9BAAB5] transition-all group-hover:border-[#38BDF8] group-hover:text-white group-hover:shadow-[0_0_24px_rgba(56,189,248,0.3)] sm:h-12 sm:w-12">
-                <Power className="h-5 w-5" />
+              <span className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-white/[0.04] text-[#9BAAB5] transition-all group-hover:border-[#38BDF8] group-hover:text-white group-hover:shadow-[0_0_24px_rgba(56,189,248,0.3)] sm:h-11 sm:w-11">
+                <Power className="h-4 w-4 sm:h-5 sm:w-5" />
               </span>
-              <span className="font-mono text-[9.5px] uppercase tracking-[0.26em] text-[#8B95A0] transition-colors group-hover:text-[#D7E2EA] sm:text-[10.5px]">
-                Powered Off · Click to Boot
+              <span className="font-mono text-[8.5px] uppercase tracking-[0.24em] text-[#8B95A0] transition-colors group-hover:text-[#D7E2EA] sm:text-[10px]">
+                {isCompact ? "Powered Off" : "Powered Off · Click to Boot"}
               </span>
             </button>
           </motion.div>
