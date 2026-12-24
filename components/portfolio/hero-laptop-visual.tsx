@@ -14,11 +14,14 @@ import {
   type PowerState,
   type ScreenSectionId,
 } from "@/components/portfolio/laptop-screen";
-import { Victus3DViewer } from "@/components/portfolio/victus-3d-viewer";
+import {
+  Victus3DViewer,
+  type InteractionPhase,
+} from "@/components/portfolio/victus-3d-viewer";
 
 const SECTION_IDS: readonly ScreenSectionId[] = SCREEN_SECTIONS.map((s) => s.id);
-const FLIP_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
-const FLIP_OPEN_MS = 560;
+const FLIP_EASE = "cubic-bezier(0.37, 0, 0.16, 1)";
+const FLIP_OPEN_MS = 520;
 const FLIP_CLOSE_MS = 500;
 
 function computeExpandedRect(): {
@@ -58,12 +61,13 @@ function computeFlipTransform(
 
 /**
  * Toolbar-free, single-instance 3D HP Victus centerpiece:
- * - Compact mode: lives directly in normal document flow inside the Hero section
- *   below "SHRIYANSH SONI" (never fixed or sticky — scrolls naturally with Hero).
- * - Automatically hides & pauses WebGL rendering via IntersectionObserver once
- *   the Hero section leaves the viewport so it can never overlap lower sections.
- * - Expanded mode: temporarily elevates the EXACT SAME canvas to a fixed FLIP
- *   overlay while open, then smoothly returns it into normal Hero flow on close.
+ * 1. Compact Hero view lives naturally in normal document flow below "SHRIYANSH SONI".
+ * 2. Tapping from any 360° orbit angle smoothly sweeps the camera around to the
+ *    straight-on front view first (`aligning`).
+ * 3. Once aligned, smoothly FLIP-enlarges the SAME canvas into interactive mode
+ *    while fading in the backdrop (`expanding` -> `interactive`), enabling screen,
+ *    keyboard, and physical power controls.
+ * 4. Closing smoothly returns it to its original Hero position and orbit angle.
  */
 export function HeroLaptopVisual(): JSX.Element {
   const slotRef = useRef<HTMLDivElement>(null);
@@ -76,7 +80,24 @@ export function HeroLaptopVisual(): JSX.Element {
 
   const shouldReduceMotion = useReducedMotion();
   const [webglOk, setWebglOk] = useState(true);
-  const [isExpanded, setIsExpanded] = useState(false);
+  const [phase, setPhase] = useState<InteractionPhase>("idle");
+  const [isHeroVisible, setIsHeroVisible] = useState(true);
+
+  const [powerState, setPowerState] = useState<PowerState>("on");
+  const [activeSection, setActiveSection] = useState<ScreenSectionId>("home");
+  const [terminalInput, setTerminalInput] = useState("");
+  const [terminalStatus, setTerminalStatus] = useState("ready · try 'help'");
+  const [pressedKeyCode, setPressedKeyCode] = useState<string | null>(null);
+
+  const phaseRef = useRef<InteractionPhase>("idle");
+  const isOverlayActive = phase !== "idle";
+  const isBackdropVisible = phase === "expanding" || phase === "interactive";
+  const isInteractive = phase === "interactive";
+
+  const setPhaseSync = useCallback((next: InteractionPhase) => {
+    phaseRef.current = next;
+    setPhase(next);
+  }, []);
 
   // Detect unsupported WebGL or low-power narrow mobile devices early
   useEffect(() => {
@@ -100,39 +121,23 @@ export function HeroLaptopVisual(): JSX.Element {
       return () => window.clearTimeout(id);
     }
   }, []);
-  const [isInOverlay, setIsInOverlay] = useState(false);
-  const [isHeroVisible, setIsHeroVisible] = useState(true);
 
-  const [powerState, setPowerState] = useState<PowerState>("on");
-  const [activeSection, setActiveSection] = useState<ScreenSectionId>("home");
-  const [terminalInput, setTerminalInput] = useState("");
-  const [terminalStatus, setTerminalStatus] = useState("ready · try 'help'");
-  const [pressedKeyCode, setPressedKeyCode] = useState<string | null>(null);
-
-  const isExpandedRef = useRef(false);
-  const isTransitioningRef = useRef(false);
-
-  // Observe Hero slot visibility so compact canvas hides & pauses outside Hero
+  // Hide compact canvas & pause GPU work once Hero scrolls offscreen
   useEffect(() => {
     const slot = slotRef.current;
-    if (!slot) return;
-    if (typeof IntersectionObserver === "undefined") return;
-
+    if (!slot || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(
-      ([entry]) => {
-        setIsHeroVisible(entry.isIntersecting);
-      },
+      ([entry]) => setIsHeroVisible(entry.isIntersecting),
       { threshold: 0 }
     );
     observer.observe(slot);
     return () => observer.disconnect();
   }, []);
 
-  // Keep enlarged rect centered if browser resizes while open
+  // Keep enlarged rect centered on window resize while interactive
   useEffect(() => {
-    if (!isExpanded) return;
+    if (phase !== "interactive") return;
     const onResize = () => {
-      if (isTransitioningRef.current) return;
       const stage = stageRef.current;
       if (!stage) return;
       const exp = computeExpandedRect();
@@ -145,7 +150,7 @@ export function HeroLaptopVisual(): JSX.Element {
     };
     window.addEventListener("resize", onResize, { passive: true });
     return () => window.removeEventListener("resize", onResize);
-  }, [isExpanded]);
+  }, [phase]);
 
   useEffect(() => {
     return () => {
@@ -155,6 +160,10 @@ export function HeroLaptopVisual(): JSX.Element {
       if (transitionTimerRef.current !== null)
         window.clearTimeout(transitionTimerRef.current);
     };
+  }, []);
+
+  const handleWebGLUnavailable = useCallback(() => {
+    setWebglOk(false);
   }, []);
 
   const flashKey = useCallback((code: string) => {
@@ -178,22 +187,24 @@ export function HeroLaptopVisual(): JSX.Element {
     stage.style.zIndex = "";
   }, []);
 
-  const openExpanded = useCallback(() => {
-    if (isTransitioningRef.current || isExpandedRef.current) return;
+  // Phase 2: Once camera has rotated straight-on to the front view, smoothly FLIP-expand!
+  const beginExpandFlip = useCallback(() => {
+    if (phaseRef.current !== "aligning") return;
     const slot = slotRef.current;
     const stage = stageRef.current;
     if (!slot || !stage) return;
+
+    if (transitionTimerRef.current !== null) {
+      window.clearTimeout(transitionTimerRef.current);
+      transitionTimerRef.current = null;
+    }
 
     const fromRect = slot.getBoundingClientRect();
     const expRect = computeExpandedRect();
     const flipFrom = computeFlipTransform(fromRect, expRect);
 
-    isTransitioningRef.current = true;
-    isExpandedRef.current = true;
-    setIsInOverlay(true);
-    setIsExpanded(true);
+    setPhaseSync("expanding");
 
-    // Temporarily promote SAME canvas node to fixed overlay at expanded box
     stage.style.position = "fixed";
     stage.style.zIndex = "50";
     stage.style.top = `${expRect.top}px`;
@@ -205,7 +216,7 @@ export function HeroLaptopVisual(): JSX.Element {
     if (shouldReduceMotion) {
       stage.style.transition = "none";
       stage.style.transform = "translate3d(0, 0, 0) scale(1)";
-      isTransitioningRef.current = false;
+      setPhaseSync("interactive");
       closeButtonRef.current?.focus();
       return;
     }
@@ -215,56 +226,100 @@ export function HeroLaptopVisual(): JSX.Element {
     void stage.getBoundingClientRect();
 
     requestAnimationFrame(() => {
+      if (phaseRef.current !== "expanding") return;
       stage.style.transition = `transform ${FLIP_OPEN_MS}ms ${FLIP_EASE}`;
       stage.style.transform = "translate3d(0, 0, 0) scale(1)";
     });
 
-    if (transitionTimerRef.current !== null)
-      window.clearTimeout(transitionTimerRef.current);
     transitionTimerRef.current = window.setTimeout(() => {
-      isTransitioningRef.current = false;
+      transitionTimerRef.current = null;
+      if (phaseRef.current !== "expanding") return;
+      setPhaseSync("interactive");
       closeButtonRef.current?.focus();
-    }, FLIP_OPEN_MS + 20);
-  }, [shouldReduceMotion]);
+    }, FLIP_OPEN_MS + 24);
+  }, [setPhaseSync, shouldReduceMotion]);
 
+  // Phase 1: Tapping laptop starts rotating camera smoothly to straight-on front view
+  const openExpanded = useCallback(() => {
+    if (phaseRef.current !== "idle") return;
+    if (transitionTimerRef.current !== null) {
+      window.clearTimeout(transitionTimerRef.current);
+      transitionTimerRef.current = null;
+    }
+    setPhaseSync("aligning");
+    // Reduced-motion jumps immediately via callback without waiting
+    if (shouldReduceMotion) {
+      requestAnimationFrame(() => beginExpandFlip());
+    }
+  }, [beginExpandFlip, setPhaseSync, shouldReduceMotion]);
+
+  // Reverse cleanly from any phase ("aligning", "expanding", or "interactive")
   const closeExpanded = useCallback(() => {
-    if (isTransitioningRef.current || !isExpandedRef.current) return;
+    const currentPhase = phaseRef.current;
+    if (currentPhase === "idle" || currentPhase === "closing") return;
+
     const slot = slotRef.current;
     const stage = stageRef.current;
     if (!slot || !stage) return;
 
-    isTransitioningRef.current = true;
-    isExpandedRef.current = false;
-    setIsExpanded(false);
+    if (transitionTimerRef.current !== null) {
+      window.clearTimeout(transitionTimerRef.current);
+      transitionTimerRef.current = null;
+    }
 
-    if (shouldReduceMotion) {
+    setPhaseSync("closing");
+
+    if (shouldReduceMotion || currentPhase === "aligning") {
+      // Laptop hasn't left Hero slot yet — just let camera smoothly orbit back!
       clearOverlayInlineStyles();
-      setIsInOverlay(false);
-      isTransitioningRef.current = false;
+      transitionTimerRef.current = window.setTimeout(
+        () => {
+          transitionTimerRef.current = null;
+          setPhaseSync("idle");
+        },
+        shouldReduceMotion ? 20 : 480
+      );
       return;
     }
 
+    const currentRect = stage.getBoundingClientRect();
     const slotRect = slot.getBoundingClientRect();
-    const expRect = stage.getBoundingClientRect();
-    const flipTo = computeFlipTransform(slotRect, {
-      top: expRect.top,
-      left: expRect.left,
-      width: expRect.width,
-      height: expRect.height,
+    const layoutTop = parseFloat(stage.style.top) || currentRect.top;
+    const layoutLeft = parseFloat(stage.style.left) || currentRect.left;
+    const layoutWidth = parseFloat(stage.style.width) || currentRect.width;
+    const layoutHeight = parseFloat(stage.style.height) || currentRect.height;
+
+    const startFlip = computeFlipTransform(currentRect, {
+      top: layoutTop,
+      left: layoutLeft,
+      width: layoutWidth,
+      height: layoutHeight,
+    });
+    const endFlip = computeFlipTransform(slotRect, {
+      top: layoutTop,
+      left: layoutLeft,
+      width: layoutWidth,
+      height: layoutHeight,
     });
 
-    stage.style.transition = `transform ${FLIP_CLOSE_MS}ms ${FLIP_EASE}`;
+    stage.style.transition = "none";
     stage.style.transformOrigin = "center center";
-    stage.style.transform = flipTo;
+    stage.style.transform = startFlip;
+    void stage.getBoundingClientRect();
 
-    if (transitionTimerRef.current !== null)
-      window.clearTimeout(transitionTimerRef.current);
+    requestAnimationFrame(() => {
+      if (phaseRef.current !== "closing") return;
+      stage.style.transition = `transform ${FLIP_CLOSE_MS}ms ${FLIP_EASE}`;
+      stage.style.transform = endFlip;
+    });
+
     transitionTimerRef.current = window.setTimeout(() => {
+      transitionTimerRef.current = null;
+      if (phaseRef.current !== "closing") return;
       clearOverlayInlineStyles();
-      setIsInOverlay(false);
-      isTransitioningRef.current = false;
-    }, FLIP_CLOSE_MS + 20);
-  }, [clearOverlayInlineStyles, shouldReduceMotion]);
+      setPhaseSync("idle");
+    }, FLIP_CLOSE_MS + 24);
+  }, [clearOverlayInlineStyles, setPhaseSync, shouldReduceMotion]);
 
   const handlePowerOn = useCallback(() => {
     if (bootTimerRef.current !== null) window.clearTimeout(bootTimerRef.current);
@@ -350,7 +405,7 @@ export function HeroLaptopVisual(): JSX.Element {
   const handleKeyPress = useCallback(
     (code: string) => {
       flashKey(code);
-      if (powerState !== "on") return;
+      if (powerState !== "on" || !isInteractive) return;
 
       if (code === "Enter") {
         if (terminalInput.trim()) executeCommand(terminalInput);
@@ -382,11 +437,11 @@ export function HeroLaptopVisual(): JSX.Element {
         setTerminalInput((prev) => prev + code);
       }
     },
-    [closeExpanded, executeCommand, flashKey, powerState, stepSection, terminalInput]
+    [closeExpanded, executeCommand, flashKey, isInteractive, powerState, stepSection, terminalInput]
   );
 
   useEffect(() => {
-    if (!isExpanded) return;
+    if (!isOverlayActive) return;
 
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -394,7 +449,7 @@ export function HeroLaptopVisual(): JSX.Element {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        if (terminalInput.length > 0) {
+        if (isInteractive && terminalInput.length > 0) {
           setTerminalInput("");
           setTerminalStatus("cleared input");
           flashKey("Escape");
@@ -403,6 +458,7 @@ export function HeroLaptopVisual(): JSX.Element {
         }
         return;
       }
+      if (!isInteractive) return;
       if (event.target === hiddenInputRef.current) return;
       if (powerState !== "on") return;
 
@@ -429,16 +485,22 @@ export function HeroLaptopVisual(): JSX.Element {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [closeExpanded, flashKey, handleKeyPress, isExpanded, powerState, terminalInput.length]);
+  }, [
+    closeExpanded,
+    flashKey,
+    handleKeyPress,
+    isInteractive,
+    isOverlayActive,
+    powerState,
+    terminalInput.length,
+  ]);
 
-  const showCompactCanvas = isHeroVisible || isInOverlay;
+  const showCompactCanvas = isHeroVisible || isOverlayActive;
 
   return (
     <>
-      {/* 2. ENLARGED FOCUSED INTERACTIVE MODAL VIEW */}
-      {/* Dark backdrop visible only while enlarged interactive overlay is open */}
       <AnimatePresence>
-        {isExpanded && (
+        {isBackdropVisible && (
           <motion.div
             key="victus-backdrop"
             aria-hidden="true"
@@ -446,8 +508,12 @@ export function HeroLaptopVisual(): JSX.Element {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{
-              duration: shouldReduceMotion ? 0.01 : 0.42,
-              ease: [0.22, 1, 0.36, 1],
+              duration: shouldReduceMotion
+                ? 0.01
+                : phase === "expanding"
+                  ? FLIP_OPEN_MS / 1000
+                  : FLIP_CLOSE_MS / 1000,
+              ease: [0.37, 0, 0.16, 1],
             }}
             onClick={closeExpanded}
             className="fixed inset-0 z-40 bg-[#050608]/90 backdrop-blur-md"
@@ -455,7 +521,7 @@ export function HeroLaptopVisual(): JSX.Element {
         )}
       </AnimatePresence>
 
-      {/* Normal-flow Hero slot directly below "SHRIYANSH SONI" (never fixed/sticky in compact mode!) */}
+      {/* Normal-flow Hero slot directly below "SHRIYANSH SONI" */}
       <div
         ref={slotRef}
         className="relative mx-auto h-[250px] w-full max-w-[820px] overflow-x-clip sm:h-[380px] md:h-[420px] lg:h-[450px]"
@@ -463,17 +529,19 @@ export function HeroLaptopVisual(): JSX.Element {
         {webglOk ? (
           <div
             ref={stageRef}
-            role={isExpanded ? "dialog" : undefined}
-            aria-modal={isExpanded ? "true" : undefined}
+            role={isOverlayActive ? "dialog" : undefined}
+            aria-modal={isOverlayActive ? "true" : undefined}
             aria-label={
-              isExpanded ? "Interactive HP Victus Laptop Portfolio" : undefined
+              isOverlayActive ? "Interactive HP Victus Laptop Portfolio" : undefined
             }
-            className={`relative h-full w-full will-change-transform ${
-              showCompactCanvas ? "visible pointer-events-auto" : "invisible pointer-events-none"
+            className={`relative h-full w-full border-0 outline-none will-change-transform ${
+              showCompactCanvas
+                ? "visible pointer-events-auto"
+                : "invisible pointer-events-none"
             }`}
           >
             <Victus3DViewer
-              isExpanded={isExpanded}
+              phase={phase}
               isVisible={isHeroVisible}
               powerState={powerState}
               activeSection={activeSection}
@@ -481,21 +549,22 @@ export function HeroLaptopVisual(): JSX.Element {
               terminalStatus={terminalStatus}
               pressedKeyCode={pressedKeyCode}
               onActivate={openExpanded}
+              onFrontAligned={beginExpandFlip}
               onBackdropClick={closeExpanded}
               onSelectSection={setActiveSection}
               onPowerToggle={handlePowerToggle}
               onKeyPress={handleKeyPress}
               onTrackpadClick={() => {
-                if (powerState === "on") {
+                if (powerState === "on" && isInteractive) {
                   hiddenInputRef.current?.focus();
                   setTerminalStatus("typing ready");
                 }
               }}
-              onWebGLUnavailable={() => setWebglOk(false)}
+              onWebGLUnavailable={handleWebGLUnavailable}
             />
 
             <AnimatePresence>
-              {isExpanded && (
+              {isBackdropVisible && (
                 <motion.button
                   key="victus-close-btn"
                   ref={closeButtonRef}
@@ -503,13 +572,10 @@ export function HeroLaptopVisual(): JSX.Element {
                   initial={{ opacity: 0, scale: 0.9 }}
                   animate={{ opacity: 1, scale: 1 }}
                   exit={{ opacity: 0, scale: 0.9 }}
-                  transition={{
-                    duration: shouldReduceMotion ? 0.01 : 0.24,
-                    delay: shouldReduceMotion ? 0 : 0.14,
-                  }}
+                  transition={{ duration: shouldReduceMotion ? 0.01 : 0.18 }}
                   onClick={closeExpanded}
                   aria-label="Close interactive laptop view"
-                  className="absolute right-2 top-2 z-50 inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#D7E2EA]/25 bg-[#12151B]/90 text-[#D7E2EA] backdrop-blur-md transition-colors hover:border-[#38BDF8] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]"
+                  className="absolute right-2 top-2 z-50 inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#D7E2EA]/25 bg-[#12151B]/90 text-[#D7E2EA] backdrop-blur-md transition-colors hover:border-[#D7E2EA]/60 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D7E2EA]/55"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </motion.button>
@@ -522,12 +588,14 @@ export function HeroLaptopVisual(): JSX.Element {
               aria-label="Laptop terminal keyboard input"
               value={terminalInput}
               onChange={(event) => {
+                if (!isInteractive) return;
                 const nextVal = event.target.value;
                 const addedChar = nextVal.slice(-1);
                 setTerminalInput(nextVal);
                 if (addedChar) flashKey(addedChar);
               }}
               onKeyDown={(event) => {
+                if (!isInteractive) return;
                 if (event.key === "Enter") {
                   event.preventDefault();
                   flashKey("Enter");

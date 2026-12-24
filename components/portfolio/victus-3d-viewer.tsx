@@ -24,8 +24,15 @@ import {
   SCREEN_CANVAS_W,
 } from "@/lib/victus-textures";
 
+export type InteractionPhase =
+  | "idle"
+  | "aligning"
+  | "expanding"
+  | "interactive"
+  | "closing";
+
 interface Victus3DViewerProps {
-  readonly isExpanded: boolean;
+  readonly phase: InteractionPhase;
   readonly isVisible: boolean;
   readonly powerState: PowerState;
   readonly activeSection: ScreenSectionId;
@@ -33,6 +40,7 @@ interface Victus3DViewerProps {
   readonly terminalStatus: string;
   readonly pressedKeyCode: string | null;
   readonly onActivate: () => void;
+  readonly onFrontAligned: () => void;
   readonly onBackdropClick: () => void;
   readonly onSelectSection: (section: ScreenSectionId) => void;
   readonly onPowerToggle: () => void;
@@ -40,6 +48,20 @@ interface Victus3DViewerProps {
   readonly onTrackpadClick: () => void;
   readonly onWebGLUnavailable: () => void;
 }
+
+/** Shortest signed angle difference from a to b in [-PI, PI]. */
+function shortestAngleDelta(from: number, to: number): number {
+  let diff = (to - from) % (Math.PI * 2);
+  if (diff > Math.PI) diff -= Math.PI * 2;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return diff;
+}
+
+/** Straight-on front-facing camera framing preserving real open-lid shape. */
+const FRONT_ALIGN_POS = new THREE.Vector3(0, 1.48, 5.15);
+const FRONT_ALIGN_TARGET = new THREE.Vector3(0, 0.9, -0.06);
+const FRONT_INTERACTIVE_POS = new THREE.Vector3(0, 1.24, 4.02);
+const FRONT_INTERACTIVE_TARGET = new THREE.Vector3(0, 0.92, -0.04);
 
 /** Frame-rate-independent exponential smoothing helper. */
 function damp(current: number, target: number, lambda: number, dt: number): number {
@@ -96,7 +118,7 @@ function createStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
  * lighting, distinct 360° back/sides/underside, and direct 3D raycasting.
  */
 export function Victus3DViewer({
-  isExpanded,
+  phase,
   isVisible,
   powerState,
   activeSection,
@@ -104,6 +126,7 @@ export function Victus3DViewer({
   terminalStatus,
   pressedKeyCode,
   onActivate,
+  onFrontAligned,
   onBackdropClick,
   onSelectSection,
   onPowerToggle,
@@ -111,37 +134,47 @@ export function Victus3DViewer({
   onTrackpadClick,
   onWebGLUnavailable,
 }: Victus3DViewerProps): JSX.Element {
+  const isExpanded = phase !== "idle";
+  const isInteractive = phase === "interactive";
   const mountRef = useRef<HTMLDivElement>(null);
   const shouldReduceMotion = useReducedMotion();
 
   const callbacksRef = useRef({
     onActivate,
+    onFrontAligned,
     onBackdropClick,
     onSelectSection,
     onPowerToggle,
     onKeyPress,
     onTrackpadClick,
+    onWebGLUnavailable,
   });
   useEffect(() => {
     callbacksRef.current = {
       onActivate,
+      onFrontAligned,
       onBackdropClick,
       onSelectSection,
       onPowerToggle,
       onKeyPress,
       onTrackpadClick,
+      onWebGLUnavailable,
     };
   }, [
     onActivate,
+    onFrontAligned,
     onBackdropClick,
     onSelectSection,
     onPowerToggle,
     onKeyPress,
     onTrackpadClick,
+    onWebGLUnavailable,
   ]);
 
   const stateRef = useRef({
+    phase,
     isExpanded,
+    isInteractive,
     isVisible,
     powerState,
     activeSection,
@@ -155,14 +188,26 @@ export function Victus3DViewer({
     pos: THREE.Vector3;
     target: THREE.Vector3;
   } | null>(null);
-  const cameraGoalRef = useRef<{
-    pos: THREE.Vector3;
-    target: THREE.Vector3;
+  const cameraTweenRef = useRef<{
+    fromSph: THREE.Spherical;
+    toSph: THREE.Spherical;
+    fromTarget: THREE.Vector3;
+    toTarget: THREE.Vector3;
+    deltaTheta: number;
+    startMs: number;
+    durationMs: number;
     active: boolean;
+    notifyAligned: boolean;
   }>({
-    pos: new THREE.Vector3(),
-    target: new THREE.Vector3(),
+    fromSph: new THREE.Spherical(),
+    toSph: new THREE.Spherical(),
+    fromTarget: new THREE.Vector3(),
+    toTarget: new THREE.Vector3(),
+    deltaTheta: 0,
+    startMs: 0,
+    durationMs: 480,
     active: false,
+    notifyAligned: false,
   });
 
   // Hover cursor-only response state (mouse only, never triggers on touch!)
@@ -177,13 +222,15 @@ export function Victus3DViewer({
   const screenTextureRef = useRef<THREE.CanvasTexture | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
-  const prevExpandedRef = useRef(false);
+  const prevPhaseRef = useRef<InteractionPhase>("idle");
 
   // Sync live props into refs without triggering WebGL rebuilds
   useEffect(() => {
     const prevPower = stateRef.current.powerState;
     stateRef.current = {
+      phase,
       isExpanded,
+      isInteractive,
       isVisible,
       powerState,
       activeSection,
@@ -209,39 +256,83 @@ export function Victus3DViewer({
 
     const camera = cameraRef.current;
     const controls = controlsRef.current;
-    if (camera && controls && prevExpandedRef.current !== isExpanded) {
-      if (isExpanded) {
-        savedOrbitRef.current = {
-          pos: camera.position.clone(),
-          target: controls.target.clone(),
-        };
-        const dir = camera.position.clone().sub(controls.target).normalize();
-        const currentDist = camera.position.distanceTo(controls.target);
-        const expandedDist = Math.min(currentDist, 4.15);
-        cameraGoalRef.current = {
-          pos: controls.target.clone().add(dir.multiplyScalar(expandedDist)),
-          target: controls.target.clone(),
+    const prevPhase = prevPhaseRef.current;
+    if (camera && controls && prevPhase !== phase) {
+      const startSphericalTween = (
+        toPos: THREE.Vector3,
+        toTarget: THREE.Vector3,
+        baseDurationMs: number,
+        notifyAligned: boolean
+      ) => {
+        const fromOffset = camera.position.clone().sub(controls.target);
+        const toOffset = toPos.clone().sub(toTarget);
+        const fromSph = new THREE.Spherical().setFromVector3(fromOffset);
+        const toSph = new THREE.Spherical().setFromVector3(toOffset);
+        const deltaTheta = shortestAngleDelta(fromSph.theta, toSph.theta);
+        cameraTweenRef.current = {
+          fromSph,
+          toSph,
+          fromTarget: controls.target.clone(),
+          toTarget: toTarget.clone(),
+          deltaTheta,
+          startMs: performance.now(),
+          durationMs: shouldReduceMotion ? 1 : baseDurationMs,
           active: true,
+          notifyAligned,
         };
-        controls.enabled = false;
-      } else {
-        if (savedOrbitRef.current) {
-          cameraGoalRef.current = {
-            pos: savedOrbitRef.current.pos.clone(),
-            target: savedOrbitRef.current.target.clone(),
-            active: true,
+      };
+
+      if (phase === "aligning") {
+        // Save exact user orbit angle & distance before sweeping around to front
+        if (prevPhase === "idle") {
+          savedOrbitRef.current = {
+            pos: camera.position.clone(),
+            target: controls.target.clone(),
           };
         }
+        const fromOff = camera.position.clone().sub(controls.target);
+        const toOff = FRONT_ALIGN_POS.clone().sub(FRONT_ALIGN_TARGET);
+        const fromSph = new THREE.Spherical().setFromVector3(fromOff);
+        const toSph = new THREE.Spherical().setFromVector3(toOff);
+        const angDist = Math.abs(shortestAngleDelta(fromSph.theta, toSph.theta));
+        // Scale align duration smoothly by angle distance (snappy if already near front)
+        const duration = Math.round(180 + (angDist / Math.PI) * 340);
+        controls.enabled = false;
+        hoverRef.current.active = false;
+        hoverRef.current.nx = 0;
+        hoverRef.current.ny = 0;
+        startSphericalTween(FRONT_ALIGN_POS, FRONT_ALIGN_TARGET, duration, true);
+      } else if (phase === "expanding") {
+        // Straight-on smooth zoom into interactive framing synchronized with FLIP expand
+        controls.enabled = false;
+        hoverRef.current.active = false;
+        startSphericalTween(
+          FRONT_INTERACTIVE_POS,
+          FRONT_INTERACTIVE_TARGET,
+          520,
+          false
+        );
+      } else if (phase === "closing") {
+        // Smoothly orbit right back to the visitor's original Hero angle & distance
+        controls.enabled = false;
+        const backPos = savedOrbitRef.current?.pos ?? FRONT_ALIGN_POS;
+        const backTarget = savedOrbitRef.current?.target ?? FRONT_ALIGN_TARGET;
+        startSphericalTween(backPos, backTarget, 500, false);
+      } else if (phase === "idle") {
         controls.enabled = true;
       }
-      prevExpandedRef.current = isExpanded;
+
+      prevPhaseRef.current = phase;
     }
   }, [
     activeSection,
     isExpanded,
+    isInteractive,
     isVisible,
+    phase,
     powerState,
     pressedKeyCode,
+    shouldReduceMotion,
     terminalInput,
     terminalStatus,
   ]);
@@ -262,7 +353,7 @@ export function Victus3DViewer({
         powerPreference: isNarrowMobile ? "default" : "high-performance",
       });
     } catch {
-      onWebGLUnavailable();
+      callbacksRef.current.onWebGLUnavailable();
       return;
     }
 
@@ -270,7 +361,7 @@ export function Victus3DViewer({
     const maxTexSize = gl.getParameter(gl.MAX_TEXTURE_SIZE) as number;
     if (typeof maxTexSize === "number" && maxTexSize < 2048) {
       renderer.dispose();
-      onWebGLUnavailable();
+      callbacksRef.current.onWebGLUnavailable();
       return;
     }
 
@@ -282,11 +373,14 @@ export function Victus3DViewer({
     renderer.toneMappingExposure = 1.04;
     renderer.shadowMap.enabled = !isNarrowMobile;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.domElement.style.display = "block";
+    renderer.domElement.style.outline = "none";
+    renderer.domElement.style.border = "0";
     container.appendChild(renderer.domElement);
 
     const onContextLost = (event: Event) => {
       event.preventDefault();
-      onWebGLUnavailable();
+      callbacksRef.current.onWebGLUnavailable();
     };
     renderer.domElement.addEventListener("webglcontextlost", onContextLost);
 
@@ -417,16 +511,16 @@ export function Victus3DViewer({
     screenCanvasRef.current = screenCanvas;
     screenTextureRef.current = screenTex;
 
-    // Anodized graphite PBR materials — matte palm rest & zero bright streak glare
+    // Anodized graphite PBR materials — crisp separation between metal chassis & matte bezel
     const chassisSideMat = new THREE.MeshStandardMaterial({
-      color: "#22262E",
+      color: "#1F232B",
       map: metalTex,
       bumpMap: isNarrowMobile ? null : bumpTex,
       bumpScale: 0.0018,
       roughnessMap: roughTex,
-      metalness: 0.62,
-      roughness: 0.42,
-      envMapIntensity: 0.56,
+      metalness: 0.66,
+      roughness: 0.38,
+      envMapIntensity: 0.6,
     });
     const deckTopMat = new THREE.MeshStandardMaterial({
       map: deckMapTex,
@@ -434,9 +528,9 @@ export function Victus3DViewer({
       bumpScale: 0.001,
       emissive: new THREE.Color("#FFFFFF"),
       emissiveMap: deckEmissiveTex,
-      emissiveIntensity: 0.42,
+      emissiveIntensity: 0.44,
       metalness: 0.34,
-      roughness: 0.58,
+      roughness: 0.56,
       envMapIntensity: 0.28,
     });
     const bottomMat = new THREE.MeshStandardMaterial({
@@ -450,15 +544,15 @@ export function Victus3DViewer({
       bumpMap: isNarrowMobile ? null : bumpTex,
       bumpScale: 0.0014,
       roughnessMap: roughTex,
-      metalness: 0.68,
-      roughness: 0.36,
-      envMapIntensity: 0.72,
+      metalness: 0.7,
+      roughness: 0.34,
+      envMapIntensity: 0.76,
     });
     const bezelMat = new THREE.MeshStandardMaterial({
-      color: "#111318",
-      metalness: 0.14,
-      roughness: 0.54,
-      envMapIntensity: 0.26,
+      color: "#0E1014",
+      metalness: 0.08,
+      roughness: 0.62,
+      envMapIntensity: 0.2,
     });
     const screenMat = new THREE.MeshPhysicalMaterial({
       map: screenTex,
@@ -676,34 +770,34 @@ export function Victus3DViewer({
 
     // === 3. REALISTIC DUAL-KNUCKLE HINGE ===
     const hingeMat = new THREE.MeshStandardMaterial({
-      color: "#1B1E25",
+      color: "#181B22",
       metalness: 0.78,
-      roughness: 0.28,
-      envMapIntensity: 0.85,
+      roughness: 0.26,
+      envMapIntensity: 0.88,
     });
-    const knuckleGeo = new THREE.CylinderGeometry(0.038, 0.038, 0.32, 24);
+    const knuckleGeo = new THREE.CylinderGeometry(0.036, 0.036, 0.34, 24);
     knuckleGeo.rotateZ(Math.PI / 2);
-    [-1.18, 1.18].forEach((hx) => {
+    [-1.22, 1.22].forEach((hx) => {
       const knuckle = new THREE.Mesh(knuckleGeo, hingeMat);
-      knuckle.position.set(hx, 0.066, -1.2);
+      knuckle.position.set(hx, 0.064, -1.195);
       laptopGroup.add(knuckle);
     });
     const hingeSpine = new THREE.Mesh(
-      new RoundedBoxGeometry(2.04, 0.056, 0.078, 3, 0.022),
+      new RoundedBoxGeometry(2.16, 0.052, 0.074, 3, 0.022),
       hingeMat
     );
-    hingeSpine.position.set(0, 0.062, -1.2);
+    hingeSpine.position.set(0, 0.062, -1.195);
     laptopGroup.add(hingeSpine);
 
     // === 4. WIDER, THINNER LID + FLUSH 16:9 SCREEN + SATIN 3D BACK V ===
     const lidPivot = new THREE.Group();
-    lidPivot.position.set(0, 0.07, -1.21);
+    lidPivot.position.set(0, 0.068, -1.205);
     lidPivot.rotation.x = -0.24;
     laptopGroup.add(lidPivot);
 
-    const lidW = 3.6;
-    const lidH = 2.2;
-    const lidT = 0.044;
+    const lidW = 3.62;
+    const lidH = 2.21;
+    const lidT = 0.042;
 
     const lidShell = new THREE.Mesh(
       new RoundedBoxGeometry(lidW, lidH, lidT, chassisSegs, 0.02),
@@ -713,13 +807,13 @@ export function Victus3DViewer({
     lidShell.castShadow = true;
     lidPivot.add(lidShell);
 
-    const dispW = 3.47;
+    const dispW = 3.5;
     const dispH = dispW * (9 / 16);
     const displayMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(dispW, dispH),
       screenMat
     );
-    displayMesh.position.set(0, lidH + 0.02 - 0.068 - dispH / 2, lidT / 2 + 0.002);
+    displayMesh.position.set(0, lidH + 0.02 - 0.062 - dispH / 2, lidT / 2 + 0.002);
     lidPivot.add(displayMesh);
 
     const camLens = new THREE.Mesh(
@@ -769,14 +863,13 @@ export function Victus3DViewer({
     // === 5. DIRECT 3D RAYCASTING ===
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
-    let pointerDown: { x: number; y: number; time: number } | null = null;
-    const interactiveMeshes: THREE.Object3D[] = [
-      displayMesh,
-      instancedKeys,
-      trackpadMesh,
-      baseMesh,
-      lidShell,
-    ];
+    let activeTap: {
+      pointerId: number;
+      startX: number;
+      startY: number;
+      maxDist: number;
+    } | null = null;
+    let lastTriggerMs = 0;
     const hoverMeshes: THREE.Object3D[] = [displayMesh, instancedKeys, trackpadMesh];
     const expandedHitMeshes: THREE.Object3D[] = [
       instancedKeys,
@@ -841,15 +934,39 @@ export function Victus3DViewer({
     const finePointerMq = window.matchMedia("(hover: hover) and (pointer: fine)");
 
     const onPointerDown = (e: PointerEvent) => {
-      pointerDown = { x: e.clientX, y: e.clientY, time: performance.now() };
+      // Only track the primary contact (ignore extra fingers during pinch/zoom)
+      if (!e.isPrimary) {
+        activeTap = null;
+        return;
+      }
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      activeTap = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        maxDist: 0,
+      };
       if (e.pointerType === "mouse") hoverRef.current.dragging = true;
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      if (activeTap && e.pointerId === activeTap.pointerId) {
+        const d = Math.hypot(
+          e.clientX - activeTap.startX,
+          e.clientY - activeTap.startY
+        );
+        if (d > activeTap.maxDist) activeTap.maxDist = d;
+      }
+
       if (stateRef.current.isExpanded) {
         hoverRef.current.active = false;
+        if (!stateRef.current.isInteractive) {
+          dom.style.cursor = "default";
+          return;
+        }
         getPointerNdc(e.clientX, e.clientY);
         raycaster.setFromCamera(pointerNdc, camera);
+        laptopGroup.updateMatrixWorld(true);
         const hits = raycaster.intersectObjects(hoverMeshes, false);
         dom.style.cursor = hits.length > 0 ? "pointer" : "default";
         return;
@@ -880,19 +997,39 @@ export function Victus3DViewer({
       hoverRef.current.dragging = false;
     };
 
+    const onPointerCancel = (e: PointerEvent) => {
+      if (activeTap && e.pointerId === activeTap.pointerId) {
+        activeTap = null;
+      }
+      hoverRef.current.dragging = false;
+    };
+
     const onPointerUp = (e: PointerEvent) => {
       hoverRef.current.dragging = false;
-      if (!pointerDown) return;
-      const dist = Math.hypot(e.clientX - pointerDown.x, e.clientY - pointerDown.y);
-      const dtMs = performance.now() - pointerDown.time;
-      pointerDown = null;
-      if (dist >= 6 || dtMs > 450) return;
+      if (!activeTap || e.pointerId !== activeTap.pointerId) return;
+      const moveDist = Math.max(
+        activeTap.maxDist,
+        Math.hypot(e.clientX - activeTap.startX, e.clientY - activeTap.startY)
+      );
+      activeTap = null;
+      // Treat as a tap ONLY when pointer moved less than 8px (360° drag preserved!)
+      if (moveDist >= 8) return;
+
+      const now = performance.now();
+      if (now - lastTriggerMs < 140) return;
+
+      // Ignore taps that originated on overlaid HTML controls (Close button, etc.)
+      if (e.target !== dom) return;
 
       getPointerNdc(e.clientX, e.clientY);
+      camera.updateMatrixWorld(true);
+      laptopGroup.updateMatrixWorld(true);
       raycaster.setFromCamera(pointerNdc, camera);
 
-      if (!stateRef.current.isExpanded) {
-        if (raycaster.intersectObjects(interactiveMeshes, false).length > 0) {
+      if (stateRef.current.phase === "idle") {
+        // Recursive hit test across the ENTIRE laptop (all 360° angles & parts!)
+        if (raycaster.intersectObject(laptopGroup, true).length > 0) {
+          lastTriggerMs = now;
           hoverRef.current.active = false;
           hoverRef.current.nx = 0;
           hoverRef.current.ny = 0;
@@ -901,12 +1038,19 @@ export function Victus3DViewer({
         return;
       }
 
+      // Wait until the rotate-then-expand sequence completes before enabling screen/key clicks
+      if (!stateRef.current.isInteractive) {
+        return;
+      }
+
       const hits = raycaster.intersectObjects(expandedHitMeshes, false);
       if (hits.length === 0) {
+        lastTriggerMs = now;
         callbacksRef.current.onBackdropClick();
         return;
       }
 
+      lastTriggerMs = now;
       const first = hits[0];
       if (first.object === instancedKeys && typeof first.instanceId === "number") {
         const spec = keySpecs[first.instanceId];
@@ -922,10 +1066,12 @@ export function Victus3DViewer({
       }
     };
 
-    dom.addEventListener("pointerdown", onPointerDown);
-    dom.addEventListener("pointermove", onPointerMove);
+    // Capture phase prevents OrbitControls pointer capture/propagation from swallowing taps
+    dom.addEventListener("pointerdown", onPointerDown, true);
+    dom.addEventListener("pointermove", onPointerMove, true);
     dom.addEventListener("pointerleave", onPointerLeave);
-    dom.addEventListener("pointerup", onPointerUp);
+    dom.addEventListener("pointercancel", onPointerCancel, true);
+    dom.addEventListener("pointerup", onPointerUp, true);
 
     const resizeObserver = new ResizeObserver(() => {
       const nw = Math.max(1, container.clientWidth);
@@ -940,6 +1086,8 @@ export function Victus3DViewer({
     const ledBootColor = new THREE.Color("#A855F7");
     const ledOnColor = new THREE.Color("#38BDF8");
     const ledOffColor = new THREE.Color("#22262E");
+    const tempSph = new THREE.Spherical();
+    const tempOffset = new THREE.Vector3();
     const springPos = { rx: 0, ry: 0, px: 0, py: 0 };
     const springVel = { rx: 0, ry: 0, px: 0, py: 0 };
     const updateSpring = (
@@ -970,13 +1118,13 @@ export function Victus3DViewer({
       if (!s.isVisible && !s.isExpanded) return;
       const h = hoverRef.current;
 
-      // Subtle cursor-following tilt & parallax (desktop mouse hover only, idle in compact view)
+      // Restrained cursor-following tilt & parallax (desktop mouse hover only, idle in compact view)
       const hoverEnabled =
         !shouldReduceMotion && !s.isExpanded && !h.dragging && h.active;
-      const targetRy = hoverEnabled ? h.nx * 0.14 : 0;
-      const targetRx = hoverEnabled ? h.ny * 0.075 : 0;
-      const targetPx = hoverEnabled ? h.nx * 0.095 : 0;
-      const targetPy = hoverEnabled ? -h.ny * 0.045 : 0;
+      const targetRy = hoverEnabled ? h.nx * 0.11 : 0;
+      const targetRx = hoverEnabled ? h.ny * 0.055 : 0;
+      const targetPx = hoverEnabled ? h.nx * 0.065 : 0;
+      const targetPy = hoverEnabled ? -h.ny * 0.03 : 0;
 
       if (shouldReduceMotion) {
         springPos.rx = 0;
@@ -984,10 +1132,11 @@ export function Victus3DViewer({
         springPos.px = 0;
         springPos.py = 0;
       } else {
-        updateSpring("rx", targetRx, 95, 14, dt);
-        updateSpring("ry", targetRy, 95, 14, dt);
-        updateSpring("px", targetPx, 95, 14, dt);
-        updateSpring("py", targetPy, 95, 14, dt);
+        // Critically damped spring — smooth gentle ease with zero bounce/overshoot
+        updateSpring("rx", targetRx, 85, 18.5, dt);
+        updateSpring("ry", targetRy, 85, 18.5, dt);
+        updateSpring("px", targetPx, 85, 18.5, dt);
+        updateSpring("py", targetPy, 85, 18.5, dt);
       }
 
       const idleFloatY =
@@ -1070,20 +1219,39 @@ export function Victus3DViewer({
         powerLedMat.emissiveIntensity = 0.0;
       }
 
-      // Frame-rate-independent camera glide preserving exact angle
-      if (cameraGoalRef.current.active) {
+      // Pre-allocated spherical work vars
+      const tween = cameraTweenRef.current;
+      if (tween.active) {
         if (shouldReduceMotion) {
-          camera.position.copy(cameraGoalRef.current.pos);
-          controls.target.copy(cameraGoalRef.current.target);
-          cameraGoalRef.current.active = false;
+          tempOffset.setFromSpherical(tween.toSph);
+          camera.position.copy(tween.toTarget).add(tempOffset);
+          controls.target.copy(tween.toTarget);
+          tween.active = false;
+          if (tween.notifyAligned) {
+            tween.notifyAligned = false;
+            callbacksRef.current.onFrontAligned();
+          }
         } else {
-          const alpha = 1 - Math.exp(-5.6 * dt);
-          camera.position.lerp(cameraGoalRef.current.pos, alpha);
-          controls.target.lerp(cameraGoalRef.current.target, alpha);
-          if (camera.position.distanceTo(cameraGoalRef.current.pos) < 0.008) {
-            camera.position.copy(cameraGoalRef.current.pos);
-            controls.target.copy(cameraGoalRef.current.target);
-            cameraGoalRef.current.active = false;
+          const rawT = Math.min(1, Math.max(0, (now - tween.startMs) / tween.durationMs));
+          const eased =
+            rawT < 0.5
+              ? 4 * rawT * rawT * rawT
+              : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
+          tempSph.radius = THREE.MathUtils.lerp(tween.fromSph.radius, tween.toSph.radius, eased);
+          tempSph.phi = THREE.MathUtils.lerp(tween.fromSph.phi, tween.toSph.phi, eased);
+          tempSph.theta = tween.fromSph.theta + tween.deltaTheta * eased;
+          tempOffset.setFromSpherical(tempSph);
+          controls.target.lerpVectors(tween.fromTarget, tween.toTarget, eased);
+          camera.position.copy(controls.target).add(tempOffset);
+          if (rawT >= 1) {
+            tempOffset.setFromSpherical(tween.toSph);
+            camera.position.copy(tween.toTarget).add(tempOffset);
+            controls.target.copy(tween.toTarget);
+            tween.active = false;
+            if (tween.notifyAligned) {
+              tween.notifyAligned = false;
+              callbacksRef.current.onFrontAligned();
+            }
           }
         }
       }
@@ -1099,10 +1267,11 @@ export function Victus3DViewer({
       controls.removeEventListener("start", onControlStart);
       controls.removeEventListener("end", onControlEnd);
       dom.removeEventListener("webglcontextlost", onContextLost);
-      dom.removeEventListener("pointerdown", onPointerDown);
-      dom.removeEventListener("pointermove", onPointerMove);
+      dom.removeEventListener("pointerdown", onPointerDown, true);
+      dom.removeEventListener("pointermove", onPointerMove, true);
       dom.removeEventListener("pointerleave", onPointerLeave);
-      dom.removeEventListener("pointerup", onPointerUp);
+      dom.removeEventListener("pointercancel", onPointerCancel, true);
+      dom.removeEventListener("pointerup", onPointerUp, true);
       controls.dispose();
       scene.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
@@ -1134,7 +1303,7 @@ export function Victus3DViewer({
       cameraRef.current = null;
       controlsRef.current = null;
     };
-  }, [onWebGLUnavailable, shouldReduceMotion]);
+  }, [shouldReduceMotion]);
 
   return (
     <div
@@ -1148,9 +1317,8 @@ export function Victus3DViewer({
           callbacksRef.current.onActivate();
         }
       }}
-      className={`h-full w-full touch-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] ${
-        isExpanded ? "cursor-default" : "cursor-grab active:cursor-grabbing"
-      }`}
+      className={`h-full w-full touch-none border-0 outline-none focus:outline-none focus-visible:outline-1 focus-visible:outline-offset-[-8px] focus-visible:outline-[#D7E2EA]/25 ${isExpanded ? "cursor-default" : "cursor-grab active:cursor-grabbing"
+        }`}
     />
   );
 }
