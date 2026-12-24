@@ -1,234 +1,270 @@
 "use client";
 
-import {
-  AnimatePresence,
-  motion,
-  useMotionValue,
-  useReducedMotion,
-  useSpring,
-} from "framer-motion";
-import { Maximize2, X } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { X } from "lucide-react";
 import {
   useCallback,
   useEffect,
   useRef,
   useState,
-  type KeyboardEvent as ReactKeyboardEvent,
   type JSX,
-  type PointerEvent,
 } from "react";
-import { LaptopKeyboard } from "@/components/portfolio/laptop-keyboard";
 import {
-  LaptopScreen,
   SCREEN_SECTIONS,
   type PowerState,
   type ScreenSectionId,
 } from "@/components/portfolio/laptop-screen";
+import { Victus3DViewer } from "@/components/portfolio/victus-3d-viewer";
 
 const SECTION_IDS: readonly ScreenSectionId[] = SCREEN_SECTIONS.map((s) => s.id);
-const EASE_OUT_EXPO = [0.16, 1, 0.3, 1] as const;
+const FLIP_EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
+const FLIP_OPEN_MS = 560;
+const FLIP_CLOSE_MS = 500;
 
-/**
- * Exact screen interior rectangle inside cropped public/images/victus-realistic-shell.png
- * (1216×912, transparent alpha background with blank matte screen).
- */
-const SHELL_SCREEN_BOUNDS = {
-  left: "13.82%",
-  top: "4.28%",
-  width: "72.45%",
-  height: "52.96%",
-} as const;
-
-interface VictusShellFrameProps {
-  readonly instanceId: "compact" | "expanded";
-  readonly mode: "compact" | "expanded";
-  readonly powerState: PowerState;
-  readonly activeSection: ScreenSectionId;
-  readonly activeKey: string | null;
-  readonly onSelectSection: (section: ScreenSectionId) => void;
-  readonly onPowerOn: () => void;
-  readonly onPowerToggle: () => void;
-  readonly onKeyPress: (key: string) => void;
-  readonly onTouchpadClick: () => void;
-  readonly scrollContainerRef: React.RefObject<HTMLDivElement | null>;
-  readonly terminalInputRef: React.RefObject<HTMLInputElement | null>;
-  readonly terminalInput: string;
-  readonly terminalStatus: string;
-  readonly onTerminalChange: (value: string) => void;
-  readonly onTerminalSubmit: () => void;
-  readonly onTerminalKeyDown: (
-    event: ReactKeyboardEvent<HTMLInputElement>
-  ) => void;
+function computeExpandedRect(): {
+  top: number;
+  left: number;
+  width: number;
+  height: number;
+} {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const width = Math.min(vw * 0.94, 1440);
+  const height = Math.min(vh * 0.9, 920);
+  return {
+    top: (vh - height) / 2,
+    left: (vw - width) / 2,
+    width,
+    height,
+  };
 }
 
-function VictusShellFrame({
-  instanceId,
-  mode,
-  powerState,
-  activeSection,
-  activeKey,
-  onSelectSection,
-  onPowerOn,
-  onPowerToggle,
-  onKeyPress,
-  onTouchpadClick,
-  scrollContainerRef,
-  terminalInputRef,
-  terminalInput,
-  terminalStatus,
-  onTerminalChange,
-  onTerminalSubmit,
-  onTerminalKeyDown,
-}: VictusShellFrameProps): JSX.Element {
-  return (
-    <div className="relative aspect-[1216/912] w-full select-none">
-      {/* Photorealistic HP Victus chassis shell image (physical body only) */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src="/images/victus-realistic-shell.png"
-        alt="HP Victus gaming laptop displaying Shriyansh Soni's interactive portfolio"
-        width={1216}
-        height={912}
-        loading="eager"
-        decoding="sync"
-        draggable={false}
-        className="block h-full w-full object-contain drop-shadow-[0_24px_52px_rgba(0,0,0,0.78)]"
-      />
-
-      {/* Functional React Portfolio Screen layered inside blank screen area */}
-      <div
-        style={{
-          left: SHELL_SCREEN_BOUNDS.left,
-          top: SHELL_SCREEN_BOUNDS.top,
-          width: SHELL_SCREEN_BOUNDS.width,
-          height: SHELL_SCREEN_BOUNDS.height,
-        }}
-        className="absolute z-10 overflow-hidden"
-      >
-        <LaptopScreen
-          instanceId={instanceId}
-          mode={mode}
-          powerState={powerState}
-          activeSection={activeSection}
-          onSelectSection={onSelectSection}
-          onPowerOn={onPowerOn}
-          scrollContainerRef={scrollContainerRef}
-          terminalInputRef={terminalInputRef}
-          terminalInput={terminalInput}
-          terminalStatus={terminalStatus}
-          onTerminalChange={onTerminalChange}
-          onTerminalSubmit={onTerminalSubmit}
-          onTerminalKeyDown={onTerminalKeyDown}
-        />
-      </div>
-
-      {/* Transparent accessible controls aligned over physical keys, power & trackpad */}
-      <LaptopKeyboard
-        mode={mode}
-        powerState={powerState}
-        activeKey={activeKey}
-        onKeyPress={onKeyPress}
-        onPowerToggle={onPowerToggle}
-        onTouchpadClick={onTouchpadClick}
-      />
-    </div>
+function computeFlipTransform(
+  slotRect: DOMRect,
+  expRect: { top: number; left: number; width: number; height: number }
+): string {
+  const scale = Math.min(
+    slotRect.width / Math.max(1, expRect.width),
+    slotRect.height / Math.max(1, expRect.height)
   );
+  const slotCx = slotRect.left + slotRect.width / 2;
+  const slotCy = slotRect.top + slotRect.height / 2;
+  const expCx = expRect.left + expRect.width / 2;
+  const expCy = expRect.top + expRect.height / 2;
+  const dx = slotCx - expCx;
+  const dy = slotCy - expCy;
+  return `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
 }
 
 /**
- * Photorealistic HP Victus interactive hero centerpiece:
- * - Compact hero view: centered, recognizable, subtly floating & cursor-tilting.
- * - Click/tap expands smoothly into a steady focused interactive modal.
- * - Preserves Power toggle isolation, Escape close, focus restoration,
- *   keyboard hit areas, command terminal, and reduced-motion support.
+ * Toolbar-free, single-instance 3D HP Victus centerpiece:
+ * - Compact mode: lives directly in normal document flow inside the Hero section
+ *   below "SHRIYANSH SONI" (never fixed or sticky — scrolls naturally with Hero).
+ * - Automatically hides & pauses WebGL rendering via IntersectionObserver once
+ *   the Hero section leaves the viewport so it can never overlap lower sections.
+ * - Expanded mode: temporarily elevates the EXACT SAME canvas to a fixed FLIP
+ *   overlay while open, then smoothly returns it into normal Hero flow on close.
  */
 export function HeroLaptopVisual(): JSX.Element {
-  const triggerRef = useRef<HTMLDivElement>(null);
-  const compactScrollRef = useRef<HTMLDivElement>(null);
-  const compactInputRef = useRef<HTMLInputElement>(null);
-  const expandedScrollRef = useRef<HTMLDivElement>(null);
-  const expandedInputRef = useRef<HTMLInputElement>(null);
+  const slotRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const hiddenInputRef = useRef<HTMLInputElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const bootTimerRef = useRef<number | null>(null);
   const keyFlashTimerRef = useRef<number | null>(null);
+  const transitionTimerRef = useRef<number | null>(null);
 
   const shouldReduceMotion = useReducedMotion();
+  const [webglOk, setWebglOk] = useState(true);
   const [isExpanded, setIsExpanded] = useState(false);
+
+  // Detect unsupported WebGL or low-power narrow mobile devices early
+  useEffect(() => {
+    const isNarrow = window.innerWidth < 768;
+    const nav = navigator as Navigator & { deviceMemory?: number };
+    const lowCores =
+      typeof nav.hardwareConcurrency === "number" && nav.hardwareConcurrency <= 2;
+    const lowMemory =
+      typeof nav.deviceMemory === "number" && nav.deviceMemory <= 2;
+    const hasWebGL = (() => {
+      try {
+        const c = document.createElement("canvas");
+        return !!(c.getContext("webgl2") || c.getContext("webgl"));
+      } catch {
+        return false;
+      }
+    })();
+
+    if (!hasWebGL || (isNarrow && (lowCores || lowMemory))) {
+      const id = window.setTimeout(() => setWebglOk(false), 0);
+      return () => window.clearTimeout(id);
+    }
+  }, []);
+  const [isInOverlay, setIsInOverlay] = useState(false);
+  const [isHeroVisible, setIsHeroVisible] = useState(true);
+
   const [powerState, setPowerState] = useState<PowerState>("on");
   const [activeSection, setActiveSection] = useState<ScreenSectionId>("home");
   const [terminalInput, setTerminalInput] = useState("");
   const [terminalStatus, setTerminalStatus] = useState("ready · try 'help'");
-  const [activeKey, setActiveKey] = useState<string | null>(null);
+  const [pressedKeyCode, setPressedKeyCode] = useState<string | null>(null);
 
-  const rawRotateX = useMotionValue(0);
-  const rawRotateY = useMotionValue(0);
-  const rawShiftX = useMotionValue(0);
-  const rawShiftY = useMotionValue(0);
+  const isExpandedRef = useRef(false);
+  const isTransitioningRef = useRef(false);
 
-  const rotateX = useSpring(rawRotateX, { stiffness: 120, damping: 20, mass: 0.7 });
-  const rotateY = useSpring(rawRotateY, { stiffness: 120, damping: 20, mass: 0.7 });
-  const shiftX = useSpring(rawShiftX, { stiffness: 120, damping: 20, mass: 0.7 });
-  const shiftY = useSpring(rawShiftY, { stiffness: 120, damping: 20, mass: 0.7 });
+  // Observe Hero slot visibility so compact canvas hides & pauses outside Hero
+  useEffect(() => {
+    const slot = slotRef.current;
+    if (!slot) return;
+    if (typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setIsHeroVisible(entry.isIntersecting);
+      },
+      { threshold: 0 }
+    );
+    observer.observe(slot);
+    return () => observer.disconnect();
+  }, []);
+
+  // Keep enlarged rect centered if browser resizes while open
+  useEffect(() => {
+    if (!isExpanded) return;
+    const onResize = () => {
+      if (isTransitioningRef.current) return;
+      const stage = stageRef.current;
+      if (!stage) return;
+      const exp = computeExpandedRect();
+      stage.style.transition = "none";
+      stage.style.top = `${exp.top}px`;
+      stage.style.left = `${exp.left}px`;
+      stage.style.width = `${exp.width}px`;
+      stage.style.height = `${exp.height}px`;
+      stage.style.transform = "translate3d(0, 0, 0) scale(1)";
+    };
+    window.addEventListener("resize", onResize, { passive: true });
+    return () => window.removeEventListener("resize", onResize);
+  }, [isExpanded]);
 
   useEffect(() => {
     return () => {
       if (bootTimerRef.current !== null) window.clearTimeout(bootTimerRef.current);
       if (keyFlashTimerRef.current !== null)
         window.clearTimeout(keyFlashTimerRef.current);
+      if (transitionTimerRef.current !== null)
+        window.clearTimeout(transitionTimerRef.current);
     };
   }, []);
 
-  const resetTilt = useCallback(() => {
-    rawRotateX.set(0);
-    rawRotateY.set(0);
-    rawShiftX.set(0);
-    rawShiftY.set(0);
-  }, [rawRotateX, rawRotateY, rawShiftX, rawShiftY]);
-
-  const openExpanded = useCallback(() => {
-    resetTilt();
-    setIsExpanded(true);
-  }, [resetTilt]);
-
-  const closeExpanded = useCallback(() => {
-    setIsExpanded(false);
-    window.setTimeout(() => triggerRef.current?.focus(), 60);
-  }, []);
-
-  // Lock page scroll and handle Escape cleanly while enlarged modal is open
-  useEffect(() => {
-    if (!isExpanded) return;
-
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    window.setTimeout(() => closeButtonRef.current?.focus(), 60);
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        if (
-          document.activeElement === expandedInputRef.current &&
-          terminalInput.length > 0
-        ) {
-          return;
-        }
-        event.preventDefault();
-        closeExpanded();
-      }
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [closeExpanded, isExpanded, terminalInput.length]);
-
-  const flashKey = useCallback((key: string) => {
-    setActiveKey(key);
+  const flashKey = useCallback((code: string) => {
+    setPressedKeyCode(code);
     if (keyFlashTimerRef.current !== null)
       window.clearTimeout(keyFlashTimerRef.current);
-    keyFlashTimerRef.current = window.setTimeout(() => setActiveKey(null), 180);
+    keyFlashTimerRef.current = window.setTimeout(() => setPressedKeyCode(null), 150);
   }, []);
+
+  const clearOverlayInlineStyles = useCallback(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    stage.style.position = "";
+    stage.style.top = "";
+    stage.style.left = "";
+    stage.style.width = "";
+    stage.style.height = "";
+    stage.style.transform = "";
+    stage.style.transformOrigin = "";
+    stage.style.transition = "";
+    stage.style.zIndex = "";
+  }, []);
+
+  const openExpanded = useCallback(() => {
+    if (isTransitioningRef.current || isExpandedRef.current) return;
+    const slot = slotRef.current;
+    const stage = stageRef.current;
+    if (!slot || !stage) return;
+
+    const fromRect = slot.getBoundingClientRect();
+    const expRect = computeExpandedRect();
+    const flipFrom = computeFlipTransform(fromRect, expRect);
+
+    isTransitioningRef.current = true;
+    isExpandedRef.current = true;
+    setIsInOverlay(true);
+    setIsExpanded(true);
+
+    // Temporarily promote SAME canvas node to fixed overlay at expanded box
+    stage.style.position = "fixed";
+    stage.style.zIndex = "50";
+    stage.style.top = `${expRect.top}px`;
+    stage.style.left = `${expRect.left}px`;
+    stage.style.width = `${expRect.width}px`;
+    stage.style.height = `${expRect.height}px`;
+    stage.style.transformOrigin = "center center";
+
+    if (shouldReduceMotion) {
+      stage.style.transition = "none";
+      stage.style.transform = "translate3d(0, 0, 0) scale(1)";
+      isTransitioningRef.current = false;
+      closeButtonRef.current?.focus();
+      return;
+    }
+
+    stage.style.transition = "none";
+    stage.style.transform = flipFrom;
+    void stage.getBoundingClientRect();
+
+    requestAnimationFrame(() => {
+      stage.style.transition = `transform ${FLIP_OPEN_MS}ms ${FLIP_EASE}`;
+      stage.style.transform = "translate3d(0, 0, 0) scale(1)";
+    });
+
+    if (transitionTimerRef.current !== null)
+      window.clearTimeout(transitionTimerRef.current);
+    transitionTimerRef.current = window.setTimeout(() => {
+      isTransitioningRef.current = false;
+      closeButtonRef.current?.focus();
+    }, FLIP_OPEN_MS + 20);
+  }, [shouldReduceMotion]);
+
+  const closeExpanded = useCallback(() => {
+    if (isTransitioningRef.current || !isExpandedRef.current) return;
+    const slot = slotRef.current;
+    const stage = stageRef.current;
+    if (!slot || !stage) return;
+
+    isTransitioningRef.current = true;
+    isExpandedRef.current = false;
+    setIsExpanded(false);
+
+    if (shouldReduceMotion) {
+      clearOverlayInlineStyles();
+      setIsInOverlay(false);
+      isTransitioningRef.current = false;
+      return;
+    }
+
+    const slotRect = slot.getBoundingClientRect();
+    const expRect = stage.getBoundingClientRect();
+    const flipTo = computeFlipTransform(slotRect, {
+      top: expRect.top,
+      left: expRect.left,
+      width: expRect.width,
+      height: expRect.height,
+    });
+
+    stage.style.transition = `transform ${FLIP_CLOSE_MS}ms ${FLIP_EASE}`;
+    stage.style.transformOrigin = "center center";
+    stage.style.transform = flipTo;
+
+    if (transitionTimerRef.current !== null)
+      window.clearTimeout(transitionTimerRef.current);
+    transitionTimerRef.current = window.setTimeout(() => {
+      clearOverlayInlineStyles();
+      setIsInOverlay(false);
+      isTransitioningRef.current = false;
+    }, FLIP_CLOSE_MS + 20);
+  }, [clearOverlayInlineStyles, shouldReduceMotion]);
 
   const handlePowerOn = useCallback(() => {
     if (bootTimerRef.current !== null) window.clearTimeout(bootTimerRef.current);
@@ -251,7 +287,7 @@ export function HeroLaptopVisual(): JSX.Element {
     } else {
       if (bootTimerRef.current !== null) window.clearTimeout(bootTimerRef.current);
       setPowerState("off");
-      setActiveKey(null);
+      setPressedKeyCode(null);
       setTerminalStatus("powered off");
     }
   }, [handlePowerOn, powerState]);
@@ -265,16 +301,6 @@ export function HeroLaptopVisual(): JSX.Element {
       setTerminalStatus(`opened: ${next}`);
     },
     [activeSection]
-  );
-
-  const scrollScreenBy = useCallback(
-    (amount: number) => {
-      expandedScrollRef.current?.scrollBy({
-        top: amount,
-        behavior: shouldReduceMotion ? "auto" : "smooth",
-      });
-    },
-    [shouldReduceMotion]
   );
 
   const executeCommand = useCallback(
@@ -291,7 +317,7 @@ export function HeroLaptopVisual(): JSX.Element {
 
       switch (cmd) {
         case "help":
-          setTerminalStatus("cmds: home about build work journey contact clear");
+          setTerminalStatus("home about build work journey contact");
           break;
         case "projects":
         case "portfolio":
@@ -305,7 +331,7 @@ export function HeroLaptopVisual(): JSX.Element {
           break;
         case "whoami":
           setActiveSection("about");
-          setTerminalStatus("shriyansh soni · b.tech dev");
+          setTerminalStatus("shriyansh soni");
           break;
         case "clear":
           setTerminalStatus("cleared");
@@ -315,133 +341,88 @@ export function HeroLaptopVisual(): JSX.Element {
           handlePowerToggle();
           break;
         default:
-          setTerminalStatus(`unknown: '${cmd}' (try 'help')`);
+          setTerminalStatus(`unknown: '${cmd}'`);
       }
     },
     [handlePowerToggle]
   );
 
   const handleKeyPress = useCallback(
-    (key: string) => {
-      flashKey(key);
+    (code: string) => {
+      flashKey(code);
       if (powerState !== "on") return;
 
-      if (key === "Enter") {
-        if (terminalInput.trim()) {
-          executeCommand(terminalInput);
-        } else {
-          stepSection(1);
-        }
+      if (code === "Enter") {
+        if (terminalInput.trim()) executeCommand(terminalInput);
+        else stepSection(1);
         return;
       }
-
-      if (key === "Escape") {
+      if (code === "Escape") {
         if (terminalInput.length > 0) {
           setTerminalInput("");
           setTerminalStatus("cleared input");
         } else {
-          setActiveSection("home");
-          setTerminalStatus("reset → home");
+          closeExpanded();
         }
         return;
       }
-
-      if (key === "Backspace") {
+      if (code === "Backspace") {
         setTerminalInput((prev) => prev.slice(0, -1));
         return;
       }
-
-      if (key === "ArrowDown") {
-        scrollScreenBy(120);
-        setTerminalStatus("scrolled down");
-        return;
-      }
-
-      if (key === "ArrowUp") {
-        scrollScreenBy(-120);
-        setTerminalStatus("scrolled up");
-        return;
-      }
-
-      if (key === "ArrowRight") {
+      if (code === "ArrowRight" || code === "ArrowDown") {
         stepSection(1);
         return;
       }
-
-      if (key === "ArrowLeft") {
+      if (code === "ArrowLeft" || code === "ArrowUp") {
         stepSection(-1);
         return;
       }
-
-      if (key.length === 1) {
-        setTerminalInput((prev) => prev + key);
+      if (code.length === 1) {
+        setTerminalInput((prev) => prev + code);
       }
     },
-    [executeCommand, flashKey, powerState, scrollScreenBy, stepSection, terminalInput]
+    [closeExpanded, executeCommand, flashKey, powerState, stepSection, terminalInput]
   );
 
-  const handleTerminalKeyDown = useCallback(
-    (event: ReactKeyboardEvent<HTMLInputElement>) => {
-      if (event.key === "Enter") {
+  useEffect(() => {
+    if (!isExpanded) return;
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
         event.preventDefault();
-        flashKey("Enter");
-        executeCommand(terminalInput);
-      } else if (event.key === "Escape") {
         if (terminalInput.length > 0) {
-          event.preventDefault();
-          event.stopPropagation();
-          flashKey("Escape");
           setTerminalInput("");
           setTerminalStatus("cleared input");
+          flashKey("Escape");
+        } else {
+          closeExpanded();
         }
-      } else if (event.key === "ArrowDown") {
-        event.preventDefault();
-        flashKey("ArrowDown");
-        scrollScreenBy(120);
-      } else if (event.key === "ArrowUp") {
-        event.preventDefault();
-        flashKey("ArrowUp");
-        scrollScreenBy(-120);
-      } else if (event.key === "ArrowRight") {
-        event.preventDefault();
-        flashKey("ArrowRight");
-        stepSection(1);
-      } else if (event.key === "ArrowLeft") {
-        event.preventDefault();
-        flashKey("ArrowLeft");
-        stepSection(-1);
-      } else if (event.key === "Backspace" || event.key.length === 1) {
-        flashKey(event.key);
+        return;
       }
-    },
-    [executeCommand, flashKey, scrollScreenBy, stepSection, terminalInput]
-  );
-
-  const handleModalKeyDown = useCallback(
-    (event: ReactKeyboardEvent<HTMLDivElement>) => {
-      if (event.target === expandedInputRef.current) return;
+      if (event.target === hiddenInputRef.current) return;
       if (powerState !== "on") return;
-      const tag = (event.target as HTMLElement).tagName;
-      if (tag === "A" || tag === "BUTTON") {
-        if (event.key === "Enter" || event.key === " ") {
-          flashKey(event.key);
-          return;
-        }
-      }
+
       if (
+        event.key === "ArrowRight" ||
         event.key === "ArrowDown" ||
-        event.key === "ArrowUp" ||
         event.key === "ArrowLeft" ||
-        event.key === "ArrowRight"
+        event.key === "ArrowUp"
       ) {
         event.preventDefault();
         handleKeyPress(event.key);
-      } else if (event.key.length === 1 && !event.metaKey && !event.ctrlKey) {
-        flashKey(event.key);
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        handleKeyPress("Enter");
+      } else if (event.key === "Backspace") {
+        handleKeyPress("Backspace");
+      } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey) {
+        handleKeyPress(event.key);
       }
-    },
-    [flashKey, handleKeyPress, powerState]
-  );
+    };
 
   const handleCompactPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     if (
@@ -464,8 +445,14 @@ export function HeroLaptopVisual(): JSX.Element {
       rawShiftX.set(normX * (shouldReduceMotion ? 0 : 6));
       rawShiftY.set(normY * (shouldReduceMotion ? 0 : 6));
   };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [closeExpanded, flashKey, handleKeyPress, isExpanded, powerState, terminalInput.length]);
 
-  const isLit = powerState === "on" || powerState === "booting";
+  const showCompactCanvas = isHeroVisible || isInOverlay;
 
   return (
     <>
@@ -556,102 +543,145 @@ export function HeroLaptopVisual(): JSX.Element {
       </div>
 
       {/* 2. ENLARGED FOCUSED INTERACTIVE MODAL VIEW */}
+      {/* Dark backdrop visible only while enlarged interactive overlay is open */}
       <AnimatePresence>
         {isExpanded && (
           <motion.div
-            key="laptop-modal-backdrop"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Interactive HP Victus Laptop Portfolio"
+            key="victus-backdrop"
+            aria-hidden="true"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: shouldReduceMotion ? 0.01 : 0.22 }}
+            transition={{
+              duration: shouldReduceMotion ? 0.01 : 0.42,
+              ease: [0.22, 1, 0.36, 1],
+            }}
             onClick={closeExpanded}
-            onKeyDown={handleModalKeyDown}
-            className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#050608]/90 px-2 py-5 backdrop-blur-md sm:items-center sm:px-6 sm:py-8"
-          >
-            <motion.div
-              key="laptop-modal-panel"
-              initial={
-                shouldReduceMotion
-                  ? { opacity: 1 }
-                  : { opacity: 0, scale: 0.78, y: 20 }
-              }
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={
-                shouldReduceMotion
-                  ? { opacity: 0 }
-                  : { opacity: 0, scale: 0.88, y: 12 }
-              }
-              transition={{
-                duration: shouldReduceMotion ? 0.01 : 0.38,
-                ease: EASE_OUT_EXPO,
-              }}
-              onClick={(event) => event.stopPropagation()}
-              className="relative my-auto w-full max-w-[960px]"
-            >
-              {/* Top Modal Control Bar */}
-              <div className="mb-2 flex items-center justify-between gap-3 px-2 sm:mb-3">
-                <p className="text-[10.5px] font-medium uppercase tracking-[0.2em] text-[#BBCCD7]/80 sm:text-xs">
-                  Interactive Mode · Click nav, keys, trackpad, or press Esc
-                </p>
-
-                <button
-                  ref={closeButtonRef}
-                  type="button"
-                  onClick={closeExpanded}
-                  aria-label="Close interactive laptop view"
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#D7E2EA]/30 bg-[#14171D] px-3.5 py-1.5 text-xs font-medium uppercase tracking-[0.16em] text-[#D7E2EA] transition-colors hover:border-[#38BDF8] hover:bg-[#1C222D] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]"
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Close</span>
-                </button>
-              </div>
-
-              {/* Ambient glow behind enlarged laptop */}
-              <div
-                aria-hidden="true"
-                className={`pointer-events-none absolute -inset-x-6 bottom-6 top-10 rounded-full blur-3xl transition-opacity duration-700 ${
-                  isLit ? "opacity-100" : "opacity-15"
-                }`}
-                style={{
-                  background:
-                    "radial-gradient(ellipse at 50% 45%, rgba(56,189,248,0.16) 0%, rgba(168,85,247,0.14) 44%, rgba(5,6,8,0) 74%)",
-                }}
-              />
-
-              {/* Steady Enlarged Photorealistic Victus Laptop */}
-              <div className="relative mx-auto w-full">
-                <VictusShellFrame
-                  instanceId="expanded"
-                  mode="expanded"
-                  powerState={powerState}
-                  activeSection={activeSection}
-                  activeKey={activeKey}
-                  onSelectSection={setActiveSection}
-                  onPowerOn={handlePowerOn}
-                  onPowerToggle={handlePowerToggle}
-                  onKeyPress={handleKeyPress}
-                  onTouchpadClick={() => {
-                    if (powerState === "on") {
-                      expandedInputRef.current?.focus();
-                      setTerminalStatus("terminal focused");
-                    }
-                  }}
-                  scrollContainerRef={expandedScrollRef}
-                  terminalInputRef={expandedInputRef}
-                  terminalInput={terminalInput}
-                  terminalStatus={terminalStatus}
-                  onTerminalChange={setTerminalInput}
-                  onTerminalSubmit={() => executeCommand(terminalInput)}
-                  onTerminalKeyDown={handleTerminalKeyDown}
-                />
-              </div>
-            </motion.div>
-          </motion.div>
+            className="fixed inset-0 z-40 bg-[#050608]/90 backdrop-blur-md"
+          />
         )}
       </AnimatePresence>
+
+      {/* Normal-flow Hero slot directly below "SHRIYANSH SONI" (never fixed/sticky in compact mode!) */}
+      <div
+        ref={slotRef}
+        className="relative mx-auto h-[250px] w-full max-w-[820px] overflow-x-clip sm:h-[380px] md:h-[420px] lg:h-[450px]"
+      >
+        {webglOk ? (
+          <div
+            ref={stageRef}
+            role={isExpanded ? "dialog" : undefined}
+            aria-modal={isExpanded ? "true" : undefined}
+            aria-label={
+              isExpanded ? "Interactive HP Victus Laptop Portfolio" : undefined
+            }
+            className={`relative h-full w-full will-change-transform ${
+              showCompactCanvas ? "visible pointer-events-auto" : "invisible pointer-events-none"
+            }`}
+          >
+            <Victus3DViewer
+              isExpanded={isExpanded}
+              isVisible={isHeroVisible}
+              powerState={powerState}
+              activeSection={activeSection}
+              terminalInput={terminalInput}
+              terminalStatus={terminalStatus}
+              pressedKeyCode={pressedKeyCode}
+              onActivate={openExpanded}
+              onBackdropClick={closeExpanded}
+              onSelectSection={setActiveSection}
+              onPowerToggle={handlePowerToggle}
+              onKeyPress={handleKeyPress}
+              onTrackpadClick={() => {
+                if (powerState === "on") {
+                  hiddenInputRef.current?.focus();
+                  setTerminalStatus("typing ready");
+                }
+              }}
+              onWebGLUnavailable={() => setWebglOk(false)}
+            />
+
+            <AnimatePresence>
+              {isExpanded && (
+                <motion.button
+                  key="victus-close-btn"
+                  ref={closeButtonRef}
+                  type="button"
+                  initial={{ opacity: 0, scale: 0.9 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.9 }}
+                  transition={{
+                    duration: shouldReduceMotion ? 0.01 : 0.24,
+                    delay: shouldReduceMotion ? 0 : 0.14,
+                  }}
+                  onClick={closeExpanded}
+                  aria-label="Close interactive laptop view"
+                  className="absolute right-2 top-2 z-50 inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#D7E2EA]/25 bg-[#12151B]/90 text-[#D7E2EA] backdrop-blur-md transition-colors hover:border-[#38BDF8] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8]"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </motion.button>
+              )}
+            </AnimatePresence>
+
+            <input
+              ref={hiddenInputRef}
+              type="text"
+              aria-label="Laptop terminal keyboard input"
+              value={terminalInput}
+              onChange={(event) => {
+                const nextVal = event.target.value;
+                const addedChar = nextVal.slice(-1);
+                setTerminalInput(nextVal);
+                if (addedChar) flashKey(addedChar);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  flashKey("Enter");
+                  executeCommand(terminalInput);
+                } else if (event.key === "Escape") {
+                  event.preventDefault();
+                  if (terminalInput.length > 0) {
+                    setTerminalInput("");
+                    setTerminalStatus("cleared input");
+                    flashKey("Escape");
+                  } else {
+                    closeExpanded();
+                  }
+                } else if (event.key === "Backspace") {
+                  flashKey("Backspace");
+                } else if (
+                  event.key === "ArrowRight" ||
+                  event.key === "ArrowDown"
+                ) {
+                  event.preventDefault();
+                  flashKey(event.key);
+                  stepSection(1);
+                } else if (
+                  event.key === "ArrowLeft" ||
+                  event.key === "ArrowUp"
+                ) {
+                  event.preventDefault();
+                  flashKey(event.key);
+                  stepSection(-1);
+                }
+              }}
+              className="sr-only"
+            />
+          </div>
+        ) : (
+          <div className="flex h-full w-full items-center justify-center px-2">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/victus-realistic-shell.png"
+              alt="HP Victus gaming laptop displaying Shriyansh Soni's portfolio"
+              width={1216}
+              height={912}
+              className="h-auto max-h-full w-full max-w-full object-contain"
+            />
+          </div>
+        )}
+      </div>
     </>
   );
 }

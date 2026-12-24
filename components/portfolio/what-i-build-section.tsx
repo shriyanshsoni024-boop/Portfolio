@@ -17,7 +17,7 @@ export function WhatIBuildSection(): JSX.Element {
     >
       <div className="mx-auto w-full max-w-[1320px] px-5 sm:px-8 lg:px-14">
         <ViewportReveal className="mb-14 text-center sm:mb-20 lg:mb-24">
-          <p className="mb-4 text-xs font-semibold uppercase tracking-[0.26em] text-[#0C0C0C]/50 sm:text-sm">
+          <p className="mb-4 text-xs font-semibold uppercase tracking-[0.26em] text-[#0C0C0C]/70 sm:text-sm">
             Areas of Focus
           </p>
           <h2
@@ -36,7 +36,7 @@ export function WhatIBuildSection(): JSX.Element {
             >
               <ViewportReveal delay={idx * 0.05} yOffset={22}>
                 <div className="grid grid-cols-1 items-baseline gap-3 py-8 sm:grid-cols-12 sm:gap-6 sm:py-10 lg:py-12">
-                  <span className="text-3xl font-black tracking-[-0.03em] text-[#0C0C0C]/30 sm:col-span-2 sm:text-4xl lg:text-6xl">
+                  <span className="text-3xl font-black tracking-[-0.03em] text-[#0C0C0C]/70 sm:col-span-2 sm:text-4xl lg:text-6xl">
                     {area.index}
                   </span>
 

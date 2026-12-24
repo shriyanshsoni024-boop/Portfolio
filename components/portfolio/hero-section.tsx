@@ -59,7 +59,7 @@ export function HeroSection(): JSX.Element {
       {/* Top Navigation */}
       <motion.header
         {...fadeUp(0)}
-        className="relative z-40 mx-auto w-full max-w-[1440px] px-5 py-5 sm:px-8 sm:py-6 lg:px-14"
+        className="relative z-30 mx-auto w-full max-w-[1440px] px-5 py-5 sm:px-8 sm:py-6 lg:px-14"
       >
         <div className="flex items-center justify-between">
           <a
@@ -127,7 +127,7 @@ export function HeroSection(): JSX.Element {
       </motion.header>
 
       {/* Main Centered Composition — zero overlap between heading, laptop, and CTAs */}
-      <div className="relative z-20 mx-auto flex w-full max-w-[1440px] flex-1 flex-col items-center justify-center gap-5 px-5 py-4 text-center sm:gap-6 sm:px-8 sm:py-6 lg:gap-7 lg:px-14">
+      <div className="relative mx-auto flex w-full max-w-[1440px] flex-1 flex-col items-center justify-center gap-5 px-5 py-4 text-center sm:gap-6 sm:px-8 sm:py-6 lg:gap-7 lg:px-14">
         {/* Eyebrow & Headline */}
         <div className="flex flex-col items-center gap-2.5 sm:gap-3">
           <motion.div
