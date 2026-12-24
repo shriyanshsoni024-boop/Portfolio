@@ -424,27 +424,6 @@ export function HeroLaptopVisual(): JSX.Element {
       }
     };
 
-  const handleCompactPointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    if (
-      (event.pointerType !== "mouse" && event.pointerType !== "pen") ||
-      isExpanded ||
-      !triggerRef.current
-    )
-      return;
-    const rect = triggerRef.current.getBoundingClientRect();
-    const normX = Math.max(
-      -1,
-      Math.min(1, (event.clientX - (rect.left + rect.width / 2)) / (rect.width / 2))
-    );
-    const normY = Math.max(
-      -1,
-      Math.min(1, (event.clientY - (rect.top + rect.height / 2)) / (rect.height / 2))
-    );
-      rawRotateY.set(normX * (shouldReduceMotion ? 3 : 8));
-      rawRotateX.set(normY * drift);
-      rawShiftX.set(normX * (shouldReduceMotion ? 0 : 6));
-      rawShiftY.set(normY * (shouldReduceMotion ? 0 : 6));
-  };
     window.addEventListener("keydown", onKeyDown);
     return () => {
       document.body.style.overflow = prevOverflow;
@@ -456,92 +435,6 @@ export function HeroLaptopVisual(): JSX.Element {
 
   return (
     <>
-      {/* 1. COMPACT RECOGNIZABLE HERO CENTERPIECE */}
-      <div
-        ref={triggerRef}
-        role="button"
-        tabIndex={0}
-        aria-label="Open interactive HP Victus laptop view"
-        aria-expanded={isExpanded}
-        onClick={openExpanded}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            openExpanded();
-          }
-        }}
-        onPointerMove={handleCompactPointerMove}
-        onPointerLeave={resetTilt}
-      style={{ perspective: 1000, perspectiveOrigin: "50% 55%" }}
-        className="group relative mx-auto w-full max-w-[340px] cursor-pointer rounded-3xl px-2 pb-2 pt-1 outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] focus-visible:ring-offset-4 focus-visible:ring-offset-[#0C0C0C] sm:max-w-[500px] md:max-w-[550px] lg:max-w-[600px]"
-      >
-        {/* Subtle ambient cyan/violet glow under chassis */}
-        <div
-          aria-hidden="true"
-          className={`pointer-events-none absolute -inset-x-6 bottom-6 top-2 rounded-full blur-3xl transition-opacity duration-700 ${
-            isLit ? "opacity-100" : "opacity-15"
-          }`}
-          style={{
-            background:
-              "radial-gradient(ellipse at 50% 52%, rgba(56,189,248,0.16) 0%, rgba(168,85,247,0.14) 44%, rgba(12,12,12,0) 74%)",
-          }}
-        />
-
-        {/* Quiet float wrapper */}
-        <motion.div
-          animate={
-            shouldReduceMotion || powerState === "off" || isExpanded
-              ? { y: 0 }
-              : { y: [0, -5, 0] }
-          }
-          transition={{ duration: 6.5, repeat: Infinity, ease: "easeInOut" }}
-        >
-          {/* Subtle cursor-following 3D tilt wrapper */}
-          <motion.div
-            style={
-              !isExpanded
-                ? {
-                    rotateX,
-                    rotateY,
-                    x: shiftX,
-                    y: shiftY,
-                    transformStyle: "preserve-3d",
-                  }
-                : undefined
-            }
-            className="relative mx-auto w-full transition-transform duration-200 will-change-transform group-hover:scale-[1.015]"
-          >
-            <VictusShellFrame
-              instanceId="compact"
-              mode="compact"
-              powerState={powerState}
-              activeSection={activeSection}
-              activeKey={activeKey}
-              onSelectSection={setActiveSection}
-              onPowerOn={handlePowerOn}
-              onPowerToggle={handlePowerToggle}
-              onKeyPress={handleKeyPress}
-              onTouchpadClick={openExpanded}
-              scrollContainerRef={compactScrollRef}
-              terminalInputRef={compactInputRef}
-              terminalInput={terminalInput}
-              terminalStatus={terminalStatus}
-              onTerminalChange={setTerminalInput}
-              onTerminalSubmit={() => executeCommand(terminalInput)}
-              onTerminalKeyDown={handleTerminalKeyDown}
-            />
-          </motion.div>
-        </motion.div>
-
-        {/* Clean discovery pill below compact laptop */}
-        <div className="mt-2 flex items-center justify-center">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#D7E2EA]/16 bg-[#14171C]/85 px-3.5 py-1 text-[10px] font-medium uppercase tracking-[0.18em] text-[#BBCCD7]/85 transition-colors group-hover:border-[#38BDF8]/50 group-hover:text-white">
-            <Maximize2 className="h-3 w-3 text-[#38BDF8]" aria-hidden="true" />
-            <span>Click to interact</span>
-          </span>
-        </div>
-      </div>
-
       {/* 2. ENLARGED FOCUSED INTERACTIVE MODAL VIEW */}
       {/* Dark backdrop visible only while enlarged interactive overlay is open */}
       <AnimatePresence>
