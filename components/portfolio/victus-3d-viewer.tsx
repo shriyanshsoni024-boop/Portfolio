@@ -540,7 +540,7 @@ export function Victus3DViewer({
     // Neutral studio lighting matched to dark anodized graphite PBR maps
     scene.add(new THREE.AmbientLight("#E2E8F0", 0.36));
 
-    const keyLight = new THREE.DirectionalLight("#F4F6F9", 1.38);
+    const keyLight = new THREE.DirectionalLight("#F4F6F9", 1.2);
     keyLight.position.set(4.2, 6.8, 5.0);
     keyLight.castShadow = !isNarrowMobile;
     if (!isNarrowMobile) {
@@ -557,7 +557,7 @@ export function Victus3DViewer({
     }
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight("#D7E2EA", 1.15);
+    const rimLight = new THREE.DirectionalLight("#D7E2EA", 0.82);
     rimLight.position.set(-4.5, 3.8, -5.4);
     scene.add(rimLight);
 
@@ -704,46 +704,20 @@ export function Victus3DViewer({
         fbxLoader.load(url, resolve, undefined, reject);
       });
 
-    Promise.all([
-      loadFbx(FBX_MODEL_URL),
-      loadTexture(`${FBX_TEX_BASE}/texture_diff.png`),
-      loadTexture(`${FBX_TEX_BASE}/texture_metal.png`),
-      loadTexture(`${FBX_TEX_BASE}/texture_normal.png`),
-      loadTexture(`${FBX_TEX_BASE}/texture_occlusion.png`),
-      loadTexture(`${FBX_TEX_BASE}/texture_rough.png`),
-    ])
-      .then(([loadedGroup, diffTex, metalTex, normalTex, aoTex, roughTex]) => {
-        const textures = [diffTex, metalTex, normalTex, aoTex, roughTex];
+    loadFbx(FBX_MODEL_URL)
+      .then((loadedGroup) => {
         if (disposed) {
           disposeObjectResources(loadedGroup);
-          textures.forEach((t) => t.dispose());
           return;
         }
 
-        // Configure exact color spaces & UV channel (uv1 in this FBX is empty zeros!)
-        diffTex.colorSpace = THREE.SRGBColorSpace;
-        normalTex.colorSpace = THREE.NoColorSpace;
-        metalTex.colorSpace = THREE.NoColorSpace;
-        roughTex.colorSpace = THREE.NoColorSpace;
-        aoTex.colorSpace = THREE.NoColorSpace;
-        aoTex.channel = 0;
-
-        textures.forEach((t) => {
-          t.anisotropy = maxAniso;
-          t.needsUpdate = true;
-        });
-        loadedTextures = textures;
-
+        // Show the actual model as soon as the compact FBX is parsed. The larger
+        // PBR maps decode in afterward so a slow texture request cannot hold up
+        // the whole laptop or leave the hero stuck on its loading indicator.
         const chassisMaterial = new THREE.MeshStandardMaterial({
-          map: diffTex,
-          normalMap: isNarrowMobile ? null : normalTex,
-          normalScale: new THREE.Vector2(1, 1),
-          metalnessMap: metalTex,
-          metalness: 0.9,
-          roughnessMap: roughTex,
-          roughness: 1.0,
-          aoMap: aoTex,
-          aoMapIntensity: 0.85,
+          color: "#555a63",
+          metalness: 0.42,
+          roughness: 0.56,
           envMapIntensity: 0.72,
           vertexColors: false,
         });
@@ -831,6 +805,55 @@ export function Victus3DViewer({
 
         isModelReady = true;
         setModelReady(true);
+
+        void Promise.allSettled([
+          loadTexture(`${FBX_TEX_BASE}/texture_diff.png`),
+          loadTexture(`${FBX_TEX_BASE}/texture_metal.png`),
+          loadTexture(`${FBX_TEX_BASE}/texture_normal.png`),
+          loadTexture(`${FBX_TEX_BASE}/texture_occlusion.png`),
+          loadTexture(`${FBX_TEX_BASE}/texture_rough.png`),
+        ]).then((results) => {
+          const textures = results.flatMap((result) =>
+            result.status === "fulfilled" ? [result.value] : []
+          );
+          if (disposed) {
+            textures.forEach((texture) => texture.dispose());
+            return;
+          }
+          if (textures.length !== results.length) {
+            textures.forEach((texture) => texture.dispose());
+            return;
+          }
+
+          const [diffTex, metalTex, normalTex, aoTex, roughTex] = textures;
+          if (!diffTex || !metalTex || !normalTex || !aoTex || !roughTex) return;
+
+          // Configure exact color spaces & UV channel (uv1 in this FBX is empty zeros!)
+          diffTex.colorSpace = THREE.SRGBColorSpace;
+          normalTex.colorSpace = THREE.NoColorSpace;
+          metalTex.colorSpace = THREE.NoColorSpace;
+          roughTex.colorSpace = THREE.NoColorSpace;
+          aoTex.colorSpace = THREE.NoColorSpace;
+          aoTex.channel = 0;
+          textures.forEach((texture) => {
+            texture.anisotropy = Math.min(maxAniso, isNarrowMobile ? 4 : 8);
+            texture.needsUpdate = true;
+          });
+
+          chassisMaterial.color.set("#ffffff");
+          chassisMaterial.map = diffTex;
+          chassisMaterial.normalMap = isNarrowMobile ? null : normalTex;
+          chassisMaterial.normalScale.set(0.72, 0.72);
+          chassisMaterial.metalnessMap = metalTex;
+          chassisMaterial.metalness = 0.68;
+          chassisMaterial.roughnessMap = roughTex;
+          chassisMaterial.roughness = 0.92;
+          chassisMaterial.aoMap = aoTex;
+          chassisMaterial.aoMapIntensity = 0.72;
+          chassisMaterial.envMapIntensity = 0.62;
+          chassisMaterial.needsUpdate = true;
+          loadedTextures = textures;
+        });
       })
       .catch(() => {
         if (!disposed) {
@@ -1269,6 +1292,16 @@ export function Victus3DViewer({
 
   return (
     <div className="relative h-full w-full">
+      {!modelReady && (
+        // Keep a lightweight visual in place while the FBX parser starts.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src="/images/victus-realistic-shell.png"
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 h-full w-full object-contain opacity-55"
+        />
+      )}
       <div
         ref={mountRef}
         role={allowInteraction ? "button" : "img"}
