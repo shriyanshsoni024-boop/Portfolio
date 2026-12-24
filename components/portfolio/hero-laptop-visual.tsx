@@ -459,14 +459,10 @@ export function HeroLaptopVisual(): JSX.Element {
       -1,
       Math.min(1, (event.clientY - (rect.top + rect.height / 2)) / (rect.height / 2))
     );
-    // Strong enough to read as real depth while staying comfortable. Reduced
-    // motion keeps a smaller cursor response and disables the idle float below.
-    const tilt = shouldReduceMotion ? 4 : 11;
-    const drift = shouldReduceMotion ? 0 : 10;
-    rawRotateY.set(normX * tilt);
-    rawRotateX.set(-normY * (shouldReduceMotion ? 3 : 8));
-    rawShiftX.set(normX * drift);
-    rawShiftY.set(normY * (shouldReduceMotion ? 0 : 6));
+      rawRotateY.set(normX * (shouldReduceMotion ? 3 : 8));
+      rawRotateX.set(normY * drift);
+      rawShiftX.set(normX * (shouldReduceMotion ? 0 : 6));
+      rawShiftY.set(normY * (shouldReduceMotion ? 0 : 6));
   };
 
   const isLit = powerState === "on" || powerState === "booting";
@@ -489,7 +485,7 @@ export function HeroLaptopVisual(): JSX.Element {
         }}
         onPointerMove={handleCompactPointerMove}
         onPointerLeave={resetTilt}
-        style={{ perspective: 1000, perspectiveOrigin: "50% 55%" }}
+      style={{ perspective: 1000, perspectiveOrigin: "50% 55%" }}
         className="group relative mx-auto w-full max-w-[340px] cursor-pointer rounded-3xl px-2 pb-2 pt-1 outline-none focus-visible:ring-2 focus-visible:ring-[#38BDF8] focus-visible:ring-offset-4 focus-visible:ring-offset-[#0C0C0C] sm:max-w-[500px] md:max-w-[550px] lg:max-w-[600px]"
       >
         {/* Subtle ambient cyan/violet glow under chassis */}
