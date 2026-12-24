@@ -154,9 +154,12 @@ export function HeroSection(): JSX.Element {
           </motion.h1>
         </div>
 
-        {/* Centered Realistic HP Victus Gaming Laptop */}
+        {/* Centered Interactive HP Victus Mini Laptop Experience */}
         <div className="w-full py-1 sm:py-2">
           <HeroLaptopVisual />
+          <p className="mt-1 text-[10px] font-medium uppercase tracking-[0.22em] text-[#D7E2EA]/45 sm:text-[11px]">
+            Interactive · Try Power, screen nav, or type on the keyboard
+          </p>
         </div>
 
         {/* Supporting Tagline & Primary CTAs cleanly below laptop */}

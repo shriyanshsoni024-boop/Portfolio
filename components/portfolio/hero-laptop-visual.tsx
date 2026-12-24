@@ -7,70 +7,54 @@ import {
   useSpring,
 } from "framer-motion";
 import {
-  ArrowRight,
-  ArrowUpRight,
-  Code2,
-  Server,
-  Terminal,
-} from "lucide-react";
-import {
+  useCallback,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type JSX,
   type PointerEvent,
 } from "react";
+import { LaptopKeyboard } from "@/components/portfolio/laptop-keyboard";
+import {
+  LaptopScreen,
+  SCREEN_SECTIONS,
+  type PowerState,
+  type ScreenSectionId,
+} from "@/components/portfolio/laptop-screen";
 
-const LAPTOP_NATURAL_WIDTH = 1536;
-const LAPTOP_NATURAL_HEIGHT = 1024;
-const SCREEN_W = 960;
-const SCREEN_H = 580;
-
-/**
- * Exact projective homography mapping a 960×580 HTML screen onto the HP Victus
- * inner bezel corners: TL(117,36), TR(1038,67), BR(1096,608), BL(157,641).
- */
-const SCREEN_MATRIX3D =
-  "matrix3d(1.0855465969, 0.0404356907, 0, 0.0001215526, 0.061825523, 1.0139522618, 0, -0.0000454777, 0, 0, 1, 0, 117, 36, 0, 1)";
-
-const useIsoLayoutEffect =
-  typeof window !== "undefined" ? useLayoutEffect : useEffect;
+const SECTION_IDS: readonly ScreenSectionId[] = SCREEN_SECTIONS.map((s) => s.id);
 
 /**
- * Realistic centered HP Victus gaming laptop hero visual with a crisp,
- * perspective-locked dark developer portfolio & code interface on its display.
- * Preserves the full transparent chassis, backlit keyboard, and lighting while
- * applying restrained hover drift only on fine-pointer non-reduced-motion devices.
+ * Interactive HP Victus laptop centerpiece built entirely from real,
+ * accessible React UI — featuring cursor-tracking 3D spring tilt, gentle float,
+ * working Power toggle with boot sequence, scrollable portfolio screen,
+ * and clickable + physical keyboard support.
  */
 export function HeroLaptopVisual(): JSX.Element {
-  const wrapperRef = useRef<HTMLDivElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const terminalInputRef = useRef<HTMLInputElement>(null);
+  const bootTimerRef = useRef<number | null>(null);
+  const keyFlashTimerRef = useRef<number | null>(null);
+
   const shouldReduceMotion = useReducedMotion();
-  const [scale, setScale] = useState(0.45);
   const [canHover, setCanHover] = useState(false);
+  const [powerState, setPowerState] = useState<PowerState>("on");
+  const [activeSection, setActiveSection] = useState<ScreenSectionId>("home");
+  const [terminalInput, setTerminalInput] = useState("");
+  const [terminalStatus, setTerminalStatus] = useState("ready · try 'help'");
+  const [activeKey, setActiveKey] = useState<string | null>(null);
 
-  const rawX = useMotionValue(0);
-  const rawY = useMotionValue(0);
+  const rawRotateX = useMotionValue(0);
   const rawRotateY = useMotionValue(0);
+  const rawShiftX = useMotionValue(0);
+  const rawShiftY = useMotionValue(0);
 
-  const x = useSpring(rawX, { stiffness: 140, damping: 22, mass: 0.7 });
-  const y = useSpring(rawY, { stiffness: 140, damping: 22, mass: 0.7 });
-  const rotateY = useSpring(rawRotateY, { stiffness: 140, damping: 24, mass: 0.7 });
-
-  useIsoLayoutEffect(() => {
-    const el = wrapperRef.current;
-    if (!el) return;
-
-    const updateScale = () => {
-      const width = el.getBoundingClientRect().width;
-      if (width > 0) setScale(width / LAPTOP_NATURAL_WIDTH);
-    };
-
-    updateScale();
-    const ro = new ResizeObserver(updateScale);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
+  const rotateX = useSpring(rawRotateX, { stiffness: 120, damping: 20, mass: 0.7 });
+  const rotateY = useSpring(rawRotateY, { stiffness: 120, damping: 20, mass: 0.7 });
+  const shiftX = useSpring(rawShiftX, { stiffness: 120, damping: 20, mass: 0.7 });
+  const shiftY = useSpring(rawShiftY, { stiffness: 120, damping: 20, mass: 0.7 });
 
   useEffect(() => {
     const mq = window.matchMedia("(hover: hover) and (pointer: fine)");
@@ -80,9 +64,232 @@ export function HeroLaptopVisual(): JSX.Element {
     return () => mq.removeEventListener("change", update);
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (bootTimerRef.current !== null) window.clearTimeout(bootTimerRef.current);
+      if (keyFlashTimerRef.current !== null)
+        window.clearTimeout(keyFlashTimerRef.current);
+    };
+  }, []);
+
+  const flashKey = useCallback((key: string) => {
+    setActiveKey(key);
+    if (keyFlashTimerRef.current !== null)
+      window.clearTimeout(keyFlashTimerRef.current);
+    keyFlashTimerRef.current = window.setTimeout(() => setActiveKey(null), 160);
+  }, []);
+
+  const handlePowerOn = useCallback(() => {
+    if (bootTimerRef.current !== null) window.clearTimeout(bootTimerRef.current);
+    if (shouldReduceMotion) {
+      setPowerState("on");
+      setTerminalStatus("online");
+      return;
+    }
+    setPowerState("booting");
+    setTerminalStatus("booting...");
+    bootTimerRef.current = window.setTimeout(() => {
+      setPowerState("on");
+      setTerminalStatus("online · try 'help'");
+    }, 1150);
+  }, [shouldReduceMotion]);
+
+  const handlePowerToggle = useCallback(() => {
+    if (powerState === "off") {
+      handlePowerOn();
+    } else {
+      if (bootTimerRef.current !== null) window.clearTimeout(bootTimerRef.current);
+      setPowerState("off");
+      setActiveKey(null);
+      setTerminalStatus("powered off");
+    }
+  }, [handlePowerOn, powerState]);
+
+  const stepSection = useCallback(
+    (delta: number) => {
+      const idx = SECTION_IDS.indexOf(activeSection);
+      const next = SECTION_IDS[(idx + delta + SECTION_IDS.length) % SECTION_IDS.length];
+      setActiveSection(next);
+      setTerminalStatus(`opened: ${next}`);
+    },
+    [activeSection]
+  );
+
+  const scrollScreenBy = useCallback(
+    (amount: number) => {
+      scrollContainerRef.current?.scrollBy({
+        top: amount,
+        behavior: shouldReduceMotion ? "auto" : "smooth",
+      });
+    },
+    [shouldReduceMotion]
+  );
+
+  const executeCommand = useCallback(
+    (raw: string) => {
+      const cmd = raw.trim().toLowerCase();
+      setTerminalInput("");
+      if (!cmd) return;
+
+      if (SECTION_IDS.includes(cmd as ScreenSectionId)) {
+        setActiveSection(cmd as ScreenSectionId);
+        setTerminalStatus(`navigated → ${cmd}`);
+        return;
+      }
+
+      switch (cmd) {
+        case "help":
+          setTerminalStatus("cmds: home about build work journey contact clear");
+          break;
+        case "projects":
+        case "portfolio":
+          setActiveSection("work");
+          setTerminalStatus("navigated → work");
+          break;
+        case "skills":
+        case "focus":
+          setActiveSection("build");
+          setTerminalStatus("navigated → build");
+          break;
+        case "whoami":
+          setActiveSection("about");
+          setTerminalStatus("shriyansh soni · b.tech dev");
+          break;
+        case "clear":
+          setTerminalStatus("cleared");
+          break;
+        case "power":
+        case "sleep":
+          handlePowerToggle();
+          break;
+        default:
+          setTerminalStatus(`unknown: '${cmd}' (try 'help')`);
+      }
+    },
+    [handlePowerToggle]
+  );
+
+  const handleKeyPress = useCallback(
+    (key: string) => {
+      flashKey(key);
+      if (powerState !== "on") return;
+
+      if (key === "Enter") {
+        if (terminalInput.trim()) {
+          executeCommand(terminalInput);
+        } else {
+          stepSection(1);
+        }
+        return;
+      }
+
+      if (key === "Escape") {
+        setTerminalInput("");
+        setActiveSection("home");
+        setTerminalStatus("reset → home");
+        return;
+      }
+
+      if (key === "Backspace") {
+        setTerminalInput((prev) => prev.slice(0, -1));
+        return;
+      }
+
+      if (key === "ArrowDown") {
+        scrollScreenBy(110);
+        setTerminalStatus("scrolled down");
+        return;
+      }
+
+      if (key === "ArrowUp") {
+        scrollScreenBy(-110);
+        setTerminalStatus("scrolled up");
+        return;
+      }
+
+      if (key === "ArrowRight") {
+        stepSection(1);
+        return;
+      }
+
+      if (key === "ArrowLeft") {
+        stepSection(-1);
+        return;
+      }
+
+      if (key.length === 1) {
+        setTerminalInput((prev) => prev + key);
+      }
+    },
+    [executeCommand, flashKey, powerState, scrollScreenBy, stepSection, terminalInput]
+  );
+
+  const handleTerminalKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLInputElement>) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        flashKey("Enter");
+        executeCommand(terminalInput);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        flashKey("Escape");
+        setTerminalInput("");
+        setActiveSection("home");
+        setTerminalStatus("reset → home");
+      } else if (event.key === "ArrowDown") {
+        event.preventDefault();
+        flashKey("ArrowDown");
+        scrollScreenBy(110);
+      } else if (event.key === "ArrowUp") {
+        event.preventDefault();
+        flashKey("ArrowUp");
+        scrollScreenBy(-110);
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        flashKey("ArrowRight");
+        stepSection(1);
+      } else if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        flashKey("ArrowLeft");
+        stepSection(-1);
+      } else if (event.key === "Backspace" || event.key.length === 1) {
+        flashKey(event.key);
+      }
+    },
+    [executeCommand, flashKey, scrollScreenBy, stepSection, terminalInput]
+  );
+
+  // Scoped physical keyboard listener when focus is inside the laptop container
+  const handleContainerKeyDown = useCallback(
+    (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (event.target === terminalInputRef.current) return;
+      if (powerState !== "on") return;
+      const tag = (event.target as HTMLElement).tagName;
+      if (tag === "A" || tag === "BUTTON") {
+        if (event.key === "Enter" || event.key === " ") {
+          flashKey(event.key);
+          return;
+        }
+      }
+      if (
+        event.key === "ArrowDown" ||
+        event.key === "ArrowUp" ||
+        event.key === "ArrowLeft" ||
+        event.key === "ArrowRight" ||
+        event.key === "Escape"
+      ) {
+        event.preventDefault();
+        handleKeyPress(event.key);
+      } else if (event.key.length === 1 && !event.metaKey && !event.ctrlKey) {
+        flashKey(event.key);
+      }
+    },
+    [flashKey, handleKeyPress, powerState]
+  );
+
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    if (!canHover || shouldReduceMotion || !wrapperRef.current) return;
-    const rect = wrapperRef.current.getBoundingClientRect();
+    if (!canHover || shouldReduceMotion || !containerRef.current) return;
+    const rect = containerRef.current.getBoundingClientRect();
     const normX = Math.max(
       -1,
       Math.min(1, (event.clientX - (rect.left + rect.width / 2)) / (rect.width / 2))
@@ -91,263 +298,144 @@ export function HeroLaptopVisual(): JSX.Element {
       -1,
       Math.min(1, (event.clientY - (rect.top + rect.height / 2)) / (rect.height / 2))
     );
-    rawX.set(normX * 10);
-    rawY.set(normY * 6);
-    rawRotateY.set(normX * 2.5);
+    rawRotateY.set(normX * 4.5);
+    rawRotateX.set(-normY * 3);
+    rawShiftX.set(normX * 7);
+    rawShiftY.set(normY * 4);
   };
 
   const handlePointerLeave = () => {
-    rawX.set(0);
-    rawY.set(0);
+    rawRotateX.set(0);
     rawRotateY.set(0);
+    rawShiftX.set(0);
+    rawShiftY.set(0);
   };
+
+  const isLit = powerState === "on" || powerState === "booting";
 
   return (
     <motion.div
-      ref={wrapperRef}
+      ref={containerRef}
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
+      onKeyDown={handleContainerKeyDown}
       initial={
-        shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: 26, scale: 0.97 }
+        shouldReduceMotion ? { opacity: 1 } : { opacity: 0, y: 24, scale: 0.97 }
       }
       animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ duration: 0.85, delay: 0.2, ease: [0.16, 1, 0.3, 1] }}
-      style={{ aspectRatio: "1536 / 1024", perspective: 1200 }}
-      className="relative mx-auto w-full max-w-[340px] select-none sm:max-w-[520px] md:max-w-[620px] lg:max-w-[680px] xl:max-w-[740px]"
+      transition={{ duration: 0.85, delay: 0.16, ease: [0.16, 1, 0.3, 1] }}
+      style={{ perspective: 1300 }}
+      className="relative mx-auto w-full max-w-[360px] px-2 pb-5 sm:max-w-[560px] sm:pb-7 md:max-w-[680px] lg:max-w-[780px] lg:pb-8 xl:max-w-[820px]"
     >
-      {/* Subtle ambient gaming backlight behind the laptop chassis */}
+      {/* Ambient cyan-purple screen glow behind chassis (dims cleanly when off) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -inset-x-6 bottom-2 top-8 rounded-full bg-[radial-gradient(ellipse_at_45%_68%,rgba(168,85,247,0.16)_0%,rgba(56,189,248,0.12)_38%,rgba(12,12,12,0)_72%)] blur-2xl"
+        className={`pointer-events-none absolute -inset-x-6 -top-4 bottom-8 rounded-full blur-3xl transition-opacity duration-700 ${
+          isLit ? "opacity-100" : "opacity-15"
+        }`}
+        style={{
+          background:
+            "radial-gradient(ellipse at 50% 45%, rgba(56,189,248,0.16) 0%, rgba(168,85,247,0.14) 42%, rgba(12,12,12,0) 72%)",
+        }}
       />
 
-      {/* Soft grounded floor shadow */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute bottom-[-2%] left-[12%] right-[6%] h-[8%] rounded-[50%] bg-black/75 blur-xl"
-      />
-
+      {/* Quiet idle float wrapper */}
       <motion.div
-        style={
-          canHover && !shouldReduceMotion
-            ? { x, y, rotateY, transformStyle: "preserve-3d" }
-            : undefined
+        animate={
+          shouldReduceMotion || powerState === "off"
+            ? { y: 0 }
+            : { y: [0, -5, 0] }
         }
-        className="relative h-full w-full will-change-transform"
+        transition={{
+          duration: 6,
+          repeat: Infinity,
+          ease: "easeInOut",
+        }}
       >
-        {/* Fixed 1536×1024 coordinate stage scaled uniformly to match container */}
-        <div
-          style={{
-            width: LAPTOP_NATURAL_WIDTH,
-            height: LAPTOP_NATURAL_HEIGHT,
-            transform: `scale(${scale})`,
-            transformOrigin: "0 0",
-          }}
-          className="relative pointer-events-none"
+        {/* Cursor-tracking 3D tilt wrapper */}
+        <motion.div
+          style={
+            canHover && !shouldReduceMotion
+              ? {
+                  rotateX,
+                  rotateY,
+                  x: shiftX,
+                  y: shiftY,
+                  transformStyle: "preserve-3d",
+                }
+              : undefined
+          }
+          className="relative mx-auto w-full will-change-transform"
         >
-          {/* Base transparent HP Victus hardware photograph (screen blanked cleanly) */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/images/hp-victus-hero.png"
-            alt="HP Victus gaming laptop displaying Shriyansh Soni's dark developer portfolio and code editor"
-            width={LAPTOP_NATURAL_WIDTH}
-            height={LAPTOP_NATURAL_HEIGHT}
-            loading="eager"
-            decoding="sync"
-            className="block h-full w-full object-contain drop-shadow-[0_24px_50px_rgba(0,0,0,0.65)]"
-          />
-
-          {/* Perspective-locked live dark developer portfolio display */}
-          <div
-            aria-hidden="true"
-            style={{
-              width: SCREEN_W,
-              height: SCREEN_H,
-              transform: SCREEN_MATRIX3D,
-              transformOrigin: "0 0",
-            }}
-            className="absolute left-0 top-0 overflow-hidden bg-[#0D1014] text-[#D7E2EA]"
-          >
-            {/* Subtle luminous wave behind code window harmonizing with RGB keyboard */}
+          {/* Laptop Lid / Display Frame */}
+          <div className="relative rounded-t-[14px] rounded-b-[6px] border border-[#323740] bg-gradient-to-b from-[#23262C] via-[#17191E] to-[#13151A] px-2 pb-2 pt-3 shadow-[0_18px_40px_rgba(0,0,0,0.65)] sm:rounded-t-[18px] sm:px-3 sm:pb-3 sm:pt-4">
+            {/* Top Bezel Webcam & Dual Mic Pinholes */}
             <div
-              className="absolute inset-0"
-              style={{
-                background:
-                  "radial-gradient(ellipse 68% 48% at 72% 72%, rgba(56, 189, 248, 0.24) 0%, rgba(168, 85, 247, 0.18) 42%, rgba(13, 16, 20, 0) 76%), radial-gradient(ellipse 50% 45% at 15% 15%, rgba(187, 204, 215, 0.08) 0%, transparent 70%)",
-              }}
+              aria-hidden="true"
+              className="mb-1.5 flex items-center justify-center gap-2 sm:mb-2"
+            >
+              <span className="h-1 w-1 rounded-full bg-[#3A3F48]" />
+              <span className="flex h-2 w-2 items-center justify-center rounded-full bg-[#0B0C0F] ring-1 ring-[#3A3F48]">
+                <span
+                  className={`h-0.5 w-0.5 rounded-full transition-colors ${
+                    isLit ? "bg-[#38BDF8]/70" : "bg-[#242830]"
+                  }`}
+                />
+              </span>
+              <span className="h-1 w-1 rounded-full bg-[#3A3F48]" />
+            </div>
+
+            {/* Real Interactive React Portfolio Screen */}
+            <LaptopScreen
+              powerState={powerState}
+              activeSection={activeSection}
+              onSelectSection={setActiveSection}
+              onPowerOn={handlePowerOn}
+              scrollContainerRef={scrollContainerRef}
+              terminalInputRef={terminalInputRef}
+              terminalInput={terminalInput}
+              terminalStatus={terminalStatus}
+              onTerminalChange={setTerminalInput}
+              onTerminalSubmit={() => executeCommand(terminalInput)}
+              onTerminalKeyDown={handleTerminalKeyDown}
             />
 
-            {/* Screen diagonal glass sheen */}
-            <div
-              className="pointer-events-none absolute inset-0 z-30 opacity-[0.07]"
-              style={{
-                background:
-                  "linear-gradient(125deg, rgba(255,255,255,0.45) 0%, rgba(255,255,255,0) 38%, rgba(255,255,255,0) 100%)",
-              }}
-            />
-
-            {/* Screen Content Layout */}
-            <div className="relative z-10 flex h-full w-full flex-col justify-between px-12 pb-9 pt-8">
-              {/* Mini Navbar */}
-              <div className="flex items-center justify-between border-b border-white/[0.08] pb-4">
-                <div className="flex items-center gap-3">
-                  <Code2 className="h-6 w-6 text-[#38BDF8]" strokeWidth={2.2} />
-                  <div className="leading-tight">
-                    <p className="text-[15px] font-bold tracking-tight text-white">
-                      Shriyansh
-                    </p>
-                    <p className="text-[10px] text-[#8B95A0]">
-                      B.Tech Developer
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-6 text-[12px] font-medium text-[#9BAAB5]">
-                  <span className="border-b-2 border-[#38BDF8] pb-1 text-white">
-                    Home
-                  </span>
-                  <span>About</span>
-                  <span>Build</span>
-                  <span>Work</span>
-                  <span>Journey</span>
-                </div>
-
-                <div className="inline-flex items-center gap-1.5 rounded-full border border-[#38BDF8]/50 px-3.5 py-1.5 text-[11px] font-medium text-[#D7E2EA]">
-                  <span>Contact</span>
-                  <ArrowUpRight className="h-3 w-3 text-[#38BDF8]" />
-                </div>
-              </div>
-
-              {/* Hero Split Inside Screen */}
-              <div className="grid grid-cols-12 items-center gap-8 py-4">
-                {/* Left Copy */}
-                <div className="col-span-6 space-y-3.5">
-                  <p className="text-[15px] font-semibold tracking-wide text-[#38BDF8]">
-                    Hi, I&apos;m Shriyansh
-                  </p>
-                  <p className="text-[46px] font-black leading-[0.94] tracking-[-0.03em] text-white">
-                    B.Tech Student
-                    <br />
-                    <span className="text-[#BBCCD7]">&amp; Developer</span>
-                  </p>
-                  <p className="max-w-[360px] text-[14px] font-light leading-relaxed text-[#A3B1BD]">
-                    I build. I learn. I experiment. Focused on web apps,
-                    systems, backend APIs, and real engineering projects.
-                  </p>
-
-                  <div className="flex items-center gap-3 pt-2">
-                    <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#38BDF8] px-4 py-2 text-[12px] font-bold text-[#0C0C0C]">
-                      <span>Explore Work</span>
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </span>
-                    <span className="rounded-lg border border-white/25 bg-white/[0.04] px-4 py-2 text-[12px] font-medium text-[#D7E2EA]">
-                      GitHub
-                    </span>
-                  </div>
-                </div>
-
-                {/* Right Code Window */}
-                <div className="col-span-6">
-                  <div className="overflow-hidden rounded-2xl border border-white/15 bg-[#12161C]/90 shadow-[0_18px_48px_rgba(0,0,0,0.55)] backdrop-blur-md">
-                    <div className="flex items-center justify-between border-b border-white/10 bg-[#181D24]/90 px-4 py-2.5">
-                      <div className="flex items-center gap-1.5">
-                        <span className="h-2.5 w-2.5 rounded-full bg-[#FF5F56]" />
-                        <span className="h-2.5 w-2.5 rounded-full bg-[#FFBD2E]" />
-                        <span className="h-2.5 w-2.5 rounded-full bg-[#27C93F]" />
-                      </div>
-                      <span className="font-mono text-[11px] text-[#9BAAB5]">
-                        app/page.tsx
-                      </span>
-                      <span className="w-8" />
-                    </div>
-
-                    <div className="grid grid-cols-[28px_1fr] gap-2 px-4 py-5 font-mono text-[12.5px] leading-[1.72]">
-                      <div className="select-none text-right text-[#4B5563]">
-                        <div>1</div>
-                        <div>2</div>
-                        <div>3</div>
-                        <div>4</div>
-                        <div>5</div>
-                        <div>6</div>
-                        <div>7</div>
-                        <div>8</div>
-                        <div>9</div>
-                      </div>
-                      <div className="text-[#D7E2EA]">
-                        <div>
-                          <span className="text-[#C084FC]">import</span>{" "}
-                          <span className="text-[#38BDF8]">React</span>{" "}
-                          <span className="text-[#C084FC]">from</span>{" "}
-                          <span className="text-[#A3E635]">&apos;react&apos;</span>;
-                        </div>
-                        <div className="opacity-0">.</div>
-                        <div>
-                          <span className="text-[#C084FC]">export default function</span>{" "}
-                          <span className="text-[#FDE047]">Home</span>() &#123;
-                        </div>
-                        <div className="pl-4">
-                          <span className="text-[#C084FC]">return</span> (
-                        </div>
-                        <div className="pl-8">
-                          &lt;<span className="text-[#38BDF8]">main</span>{" "}
-                          <span className="text-[#FDE047]">className</span>=
-                          <span className="text-[#A3E635]">&quot;bg-[#0C0C0C]&quot;</span>&gt;
-                        </div>
-                        <div className="pl-12">
-                          &lt;<span className="text-[#38BDF8]">h1</span>&gt;
-                          <span className="text-white">Shriyansh Soni</span>
-                          &lt;/<span className="text-[#38BDF8]">h1</span>&gt;
-                        </div>
-                        <div className="pl-8">
-                          &lt;/<span className="text-[#38BDF8]">main</span>&gt;
-                        </div>
-                        <div className="pl-4">);</div>
-                        <div>&#125;</div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Bottom 3 Focus Area Cards Inside Screen */}
-              <div className="grid grid-cols-3 gap-4">
-                <div className="flex items-start gap-3 rounded-xl border border-white/10 bg-[#141920]/85 px-4 py-3.5">
-                  <Code2 className="mt-0.5 h-5 w-5 shrink-0 text-[#38BDF8]" />
-                  <div>
-                    <p className="text-[13px] font-bold text-white">Web Dev</p>
-                    <p className="text-[10.5px] leading-snug text-[#8B95A0]">
-                      Responsive interfaces &amp; modern React
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-start gap-3 rounded-xl border border-white/10 bg-[#141920]/85 px-4 py-3.5">
-                  <Terminal className="mt-0.5 h-5 w-5 shrink-0 text-[#A855F7]" />
-                  <div>
-                    <p className="text-[13px] font-bold text-white">
-                      Linux / Systems
-                    </p>
-                    <p className="text-[10.5px] leading-snug text-[#8B95A0]">
-                      Terminal tools &amp; OS fundamentals
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-start gap-3 rounded-xl border border-white/10 bg-[#141920]/85 px-4 py-3.5">
-                  <Server className="mt-0.5 h-5 w-5 shrink-0 text-[#38BDF8]" />
-                  <div>
-                    <p className="text-[13px] font-bold text-white">
-                      APIs &amp; Backend
-                    </p>
-                    <p className="text-[10.5px] leading-snug text-[#8B95A0]">
-                      Connecting data &amp; web services
-                    </p>
-                  </div>
-                </div>
-              </div>
+            {/* Victus Chin Emblem */}
+            <div className="flex h-5 items-center justify-center sm:h-7">
+              <svg
+                viewBox="0 0 64 48"
+                className="h-3 w-4 text-[#A9B4BF]/85 sm:h-4 sm:w-5"
+                fill="currentColor"
+                aria-hidden="true"
+              >
+                <path d="M8 8L32 42L56 8H45L32 27L19 8H8Z" />
+              </svg>
             </div>
           </div>
-        </div>
+
+          {/* Center Hinge Bridge */}
+          <div
+            aria-hidden="true"
+            className="mx-auto flex h-2 w-[88%] items-center justify-between rounded-sm bg-gradient-to-b from-[#0E1014] via-[#282C33] to-[#0E1014] sm:h-2.5"
+          >
+            <span className="ml-6 h-full w-8 rounded-sm bg-[#1A1D23] sm:w-12" />
+            <span className="mr-6 h-full w-8 rounded-sm bg-[#1A1D23] sm:w-12" />
+          </div>
+
+          {/* Interactive Backlit Keyboard Base Deck */}
+          <LaptopKeyboard
+            powerState={powerState}
+            activeKey={activeKey}
+            onKeyPress={handleKeyPress}
+            onPowerToggle={handlePowerToggle}
+            onTouchpadClick={() => {
+              if (powerState === "on") {
+                terminalInputRef.current?.focus();
+                setTerminalStatus("terminal focused");
+              }
+            }}
+          />
+        </motion.div>
       </motion.div>
     </motion.div>
   );
