@@ -1,7 +1,6 @@
 "use client";
 
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { X } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -73,7 +72,6 @@ export function HeroLaptopVisual(): JSX.Element {
   const slotRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const hiddenInputRef = useRef<HTMLInputElement>(null);
-  const closeButtonRef = useRef<HTMLButtonElement>(null);
   const bootTimerRef = useRef<number | null>(null);
   const keyFlashTimerRef = useRef<number | null>(null);
   const transitionTimerRef = useRef<number | null>(null);
@@ -254,7 +252,6 @@ export function HeroLaptopVisual(): JSX.Element {
       stage.style.transition = "none";
       stage.style.transform = "translate3d(0, 0, 0) scale(1)";
       setPhaseSync("interactive");
-      closeButtonRef.current?.focus();
       return;
     }
 
@@ -272,7 +269,6 @@ export function HeroLaptopVisual(): JSX.Element {
       transitionTimerRef.current = null;
       if (phaseRef.current !== "expanding") return;
       setPhaseSync("interactive");
-      closeButtonRef.current?.focus();
     }, FLIP_OPEN_MS + 24);
   }, [setPhaseSync, shouldReduceMotion]);
 
@@ -601,25 +597,6 @@ export function HeroLaptopVisual(): JSX.Element {
               }}
               onWebGLUnavailable={handleWebGLUnavailable}
             />
-
-            <AnimatePresence>
-              {isBackdropVisible && (
-                <motion.button
-                  key="victus-close-btn"
-                  ref={closeButtonRef}
-                  type="button"
-                  initial={{ opacity: 0, scale: 0.9 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.9 }}
-                  transition={{ duration: shouldReduceMotion ? 0.01 : 0.18 }}
-                  onClick={closeExpanded}
-                  aria-label="Close interactive laptop view"
-                  className="absolute right-2 top-2 z-50 inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#D7E2EA]/25 bg-[#12151B]/90 text-[#D7E2EA] backdrop-blur-md transition-colors hover:border-[#D7E2EA]/60 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D7E2EA]/55"
-                >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </motion.button>
-              )}
-            </AnimatePresence>
 
             <input
               ref={hiddenInputRef}
