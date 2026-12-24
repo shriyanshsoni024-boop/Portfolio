@@ -218,7 +218,7 @@ function createSculptedLeafGeometry(
   arch: number,
   fold: number
 ): THREE.BufferGeometry {
-  const segLen = 6;
+  const segLen = 8;
   const positions: number[] = [];
   const indices: number[] = [];
 
@@ -379,13 +379,35 @@ export function createExpandedDeskScene(
   textures.push(ceramicTex);
 
   const potMat = trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhysicalMaterial({
       map: ceramicTex,
       metalness: 0.04,
-      roughness: 0.86,
-      envMapIntensity: 0.24,
+      roughness: 0.9,
+      bumpMap: ceramicTex,
+      bumpScale: 0.006,
+      clearcoat: 0.035,
+      clearcoatRoughness: 0.72,
+      envMapIntensity: 0.18,
     })
   );
+
+  // Low matching drip tray gives the planter a grounded, finished silhouette.
+  const saucerProfile = [
+    new THREE.Vector2(0, 0),
+    new THREE.Vector2(0.19, 0),
+    new THREE.Vector2(0.225, 0.012),
+    new THREE.Vector2(0.255, 0.04),
+    new THREE.Vector2(0.25, 0.055),
+    new THREE.Vector2(0.238, 0.055),
+    new THREE.Vector2(0.224, 0.036),
+    new THREE.Vector2(0.205, 0.02),
+    new THREE.Vector2(0, 0.02),
+  ];
+  const saucer = new THREE.Mesh(new THREE.LatheGeometry(saucerProfile, 64), potMat);
+  saucer.position.y = -0.008;
+  saucer.castShadow = useShadows;
+  saucer.receiveShadow = useShadows;
+  plantGroup.add(saucer);
 
   // Smooth wheel-thrown stoneware pot silhouette (outer + beveled lip + inner wall)
   const potProfile: THREE.Vector2[] = [
@@ -401,7 +423,7 @@ export function createExpandedDeskScene(
     new THREE.Vector2(0.182, 0.34),
     new THREE.Vector2(0.0, 0.34),
   ];
-  const potGeo = new THREE.LatheGeometry(potProfile, 40);
+  const potGeo = new THREE.LatheGeometry(potProfile, 64);
   const potMesh = new THREE.Mesh(potGeo, potMat);
   potMesh.castShadow = useShadows;
   potMesh.receiveShadow = useShadows;
@@ -463,14 +485,16 @@ export function createExpandedDeskScene(
       envMapIntensity: 0.2,
     })
   );
-  const leafColors = ["#2D4735", "#34523E", "#263D2D", "#3D5C45"];
+  const leafColors = ["#304B37", "#38563F", "#2B432F", "#42634A"];
   const leafMats = leafColors.map((hex) =>
     trackMat(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshPhysicalMaterial({
         color: hex,
-        metalness: 0.02,
-        roughness: 0.46,
-        envMapIntensity: 0.34,
+        metalness: 0,
+        roughness: 0.64,
+        clearcoat: 0.035,
+        clearcoatRoughness: 0.68,
+        envMapIntensity: 0.22,
         side: THREE.DoubleSide,
       })
     )
@@ -584,9 +608,11 @@ export function createExpandedDeskScene(
   const holderMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: holderTex,
-      metalness: 0.72,
-      roughness: 0.38,
-      envMapIntensity: 0.62,
+      metalness: 0.46,
+      roughness: 0.54,
+      bumpMap: holderTex,
+      bumpScale: 0.004,
+      envMapIntensity: 0.34,
     })
   );
   const holderInnerMat = trackMat(
@@ -600,9 +626,9 @@ export function createExpandedDeskScene(
   const holderRimMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: "#6C7582",
-      metalness: 0.88,
-      roughness: 0.26,
-      envMapIntensity: 0.85,
+      metalness: 0.64,
+      roughness: 0.38,
+      envMapIntensity: 0.55,
     })
   );
 
@@ -618,7 +644,7 @@ export function createExpandedDeskScene(
     new THREE.Vector2(0.184, 0.042),
     new THREE.Vector2(0.0, 0.042),
   ];
-  const cupMesh = new THREE.Mesh(new THREE.LatheGeometry(cupOuterProfile, 40), holderMat);
+  const cupMesh = new THREE.Mesh(new THREE.LatheGeometry(cupOuterProfile, 64), holderMat);
   cupMesh.castShadow = useShadows;
   cupMesh.receiveShadow = useShadows;
   holderGroup.add(cupMesh);
@@ -759,7 +785,7 @@ export function createExpandedDeskScene(
     );
 
     const barrel = new THREE.Mesh(
-      new THREE.CylinderGeometry(p.radius, p.radius * 0.96, p.length, 16),
+      new THREE.CylinderGeometry(p.radius, p.radius * 0.96, p.length, 24),
       bodyMat
     );
     barrel.position.y = p.length / 2;

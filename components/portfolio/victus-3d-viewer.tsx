@@ -497,13 +497,13 @@ export function Victus3DViewer({
     }
 
     renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio || 1, isNarrowMobile ? 1.5 : 2)
+      Math.min(window.devicePixelRatio || 1, isNarrowMobile ? 1.25 : 1.5)
     );
     renderer.setSize(width, height);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.06;
     renderer.shadowMap.enabled = !isNarrowMobile;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.domElement.style.display = "block";
     renderer.domElement.style.outline = "none";
     renderer.domElement.style.border = "0";
@@ -516,8 +516,19 @@ export function Victus3DViewer({
     renderer.domElement.addEventListener("webglcontextlost", onContextLost);
 
     const scene = new THREE.Scene();
-    const envTex = createStudioEnvironment(renderer);
-    scene.environment = envTex;
+    let disposed = false;
+    let envTex: THREE.Texture | null = null;
+    let envIdleHandle: number | null = null;
+    let envTimer: number | null = null;
+    const idleWindow = window as Window & {
+      requestIdleCallback?: (callback: () => void, options?: { timeout: number }) => number;
+      cancelIdleCallback?: (handle: number) => void;
+    };
+    const createEnvironmentWhenIdle = () => {
+      if (disposed || envTex) return;
+      envTex = createStudioEnvironment(renderer);
+      scene.environment = envTex;
+    };
 
     const camera = new THREE.PerspectiveCamera(30, width / height, 0.1, 40);
     camera.position.copy(COMPACT_CAMERA_POS);
@@ -657,7 +668,6 @@ export function Victus3DViewer({
     });
 
     // Track loaded FBX resources cleanly for disposal (including late-resolving loads)
-    let disposed = false;
     let isModelReady = false;
     let fbxRoot: THREE.Group | null = null;
     let loadedTextures: THREE.Texture[] = [];
@@ -714,10 +724,12 @@ export function Victus3DViewer({
         // Show the actual model as soon as the compact FBX is parsed. The larger
         // PBR maps decode in afterward so a slow texture request cannot hold up
         // the whole laptop or leave the hero stuck on its loading indicator.
-        const chassisMaterial = new THREE.MeshStandardMaterial({
+        const chassisMaterial = new THREE.MeshPhysicalMaterial({
           color: "#555a63",
-          metalness: 0.42,
-          roughness: 0.56,
+          metalness: 0.48,
+          roughness: 0.62,
+          clearcoat: 0.08,
+          clearcoatRoughness: 0.58,
           envMapIntensity: 0.72,
           vertexColors: false,
         });
@@ -806,12 +818,25 @@ export function Victus3DViewer({
         isModelReady = true;
         setModelReady(true);
 
+        // Reflection-map setup is heavier than parsing this small FBX. Defer it
+        // until the actual laptop is already visible so startup feels faster.
+        if (idleWindow.requestIdleCallback) {
+          envIdleHandle = idleWindow.requestIdleCallback(
+            createEnvironmentWhenIdle,
+            { timeout: 1200 }
+          );
+        } else {
+          envTimer = window.setTimeout(createEnvironmentWhenIdle, 180);
+        }
+
+        const textureTier = isNarrowMobile ? "mobile-1k" : "desktop-2k";
+        const textureBase = `${FBX_TEX_BASE}/${textureTier}`;
         void Promise.allSettled([
-          loadTexture(`${FBX_TEX_BASE}/texture_diff.png`),
-          loadTexture(`${FBX_TEX_BASE}/texture_metal.png`),
-          loadTexture(`${FBX_TEX_BASE}/texture_normal.png`),
-          loadTexture(`${FBX_TEX_BASE}/texture_occlusion.png`),
-          loadTexture(`${FBX_TEX_BASE}/texture_rough.png`),
+          loadTexture(`${textureBase}/texture_diff.png`),
+          loadTexture(`${textureBase}/texture_metal.png`),
+          loadTexture(`${textureBase}/texture_normal.png`),
+          loadTexture(`${textureBase}/texture_occlusion.png`),
+          loadTexture(`${textureBase}/texture_rough.png`),
         ]).then((results) => {
           const textures = results.flatMap((result) =>
             result.status === "fulfilled" ? [result.value] : []
@@ -840,16 +865,19 @@ export function Victus3DViewer({
             texture.needsUpdate = true;
           });
 
-          chassisMaterial.color.set("#ffffff");
+          // A restrained graphite tint keeps the supplied albedo from reading
+          // silver-white under the studio softboxes; subtle clearcoat preserves
+          // the real anodized finish without a plastic-looking hotspot.
+          chassisMaterial.color.set("#bcc1c9");
           chassisMaterial.map = diffTex;
           chassisMaterial.normalMap = isNarrowMobile ? null : normalTex;
-          chassisMaterial.normalScale.set(0.72, 0.72);
+          chassisMaterial.normalScale.set(0.92, 0.92);
           chassisMaterial.metalnessMap = metalTex;
-          chassisMaterial.metalness = 0.68;
+          chassisMaterial.metalness = 0.62;
           chassisMaterial.roughnessMap = roughTex;
           chassisMaterial.roughness = 0.92;
           chassisMaterial.aoMap = aoTex;
-          chassisMaterial.aoMapIntensity = 0.72;
+          chassisMaterial.aoMapIntensity = 0.86;
           chassisMaterial.envMapIntensity = 0.62;
           chassisMaterial.needsUpdate = true;
           loadedTextures = textures;
@@ -1261,6 +1289,8 @@ export function Victus3DViewer({
 
     return () => {
       disposed = true;
+      if (envIdleHandle !== null) idleWindow.cancelIdleCallback?.(envIdleHandle);
+      if (envTimer !== null) window.clearTimeout(envTimer);
       cancelAnimationFrame(animId);
       resizeObserver.disconnect();
       controls.removeEventListener("start", onControlStart);
@@ -1277,7 +1307,7 @@ export function Victus3DViewer({
       disposeObjectResources(scene);
       loadedTextures.forEach((t) => t.dispose());
       renderer.dispose();
-      envTex.dispose();
+      envTex?.dispose();
       screenTex.dispose();
       shadowTex.dispose();
       if (dom.parentElement === container) {
@@ -1292,16 +1322,6 @@ export function Victus3DViewer({
 
   return (
     <div className="relative h-full w-full">
-      {!modelReady && (
-        // Keep a lightweight visual in place while the FBX parser starts.
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src="/images/victus-realistic-shell.png"
-          alt=""
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 h-full w-full object-contain opacity-55"
-        />
-      )}
       <div
         ref={mountRef}
         role={allowInteraction ? "button" : "img"}
@@ -1325,22 +1345,6 @@ export function Victus3DViewer({
           modelReady ? "opacity-100" : "opacity-0"
         } ${isExpanded ? "cursor-default" : "cursor-grab active:cursor-grabbing"}`}
       />
-
-      {!modelReady && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 text-xs uppercase tracking-[0.22em] text-[#BBCCD7]/60"
-        >
-          <span
-            aria-hidden="true"
-            className={`h-6 w-6 rounded-full border-2 border-[#BBCCD7]/20 border-t-[#BBCCD7]/80 ${
-              shouldReduceMotion ? "" : "animate-spin"
-            }`}
-          />
-          <span>Loading 3D laptop…</span>
-        </div>
-      )}
     </div>
   );
 }
