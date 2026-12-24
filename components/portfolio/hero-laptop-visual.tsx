@@ -80,6 +80,7 @@ export function HeroLaptopVisual(): JSX.Element {
 
   const shouldReduceMotion = useReducedMotion();
   const [webglOk, setWebglOk] = useState(true);
+  const [isDesktopInteractive, setIsDesktopInteractive] = useState(false);
   const [phase, setPhase] = useState<InteractionPhase>("idle");
   const [isHeroVisible, setIsHeroVisible] = useState(true);
 
@@ -97,6 +98,42 @@ export function HeroLaptopVisual(): JSX.Element {
   const setPhaseSync = useCallback((next: InteractionPhase) => {
     phaseRef.current = next;
     setPhase(next);
+  }, []);
+
+  // Enable tap-to-interact ONLY on desktop fine-pointer devices; mobile/touch stays 360° orbit-only
+  useEffect(() => {
+    const mq = window.matchMedia("(hover: hover) and (pointer: fine)");
+    const update = () => {
+      const enabled = mq.matches && window.innerWidth >= 768;
+      setIsDesktopInteractive(enabled);
+      if (!enabled && phaseRef.current !== "idle") {
+        if (transitionTimerRef.current !== null) {
+          window.clearTimeout(transitionTimerRef.current);
+          transitionTimerRef.current = null;
+        }
+        const stage = stageRef.current;
+        if (stage) {
+          stage.style.position = "";
+          stage.style.top = "";
+          stage.style.left = "";
+          stage.style.width = "";
+          stage.style.height = "";
+          stage.style.transform = "";
+          stage.style.transformOrigin = "";
+          stage.style.transition = "";
+          stage.style.zIndex = "";
+        }
+        phaseRef.current = "idle";
+        setPhase("idle");
+      }
+    };
+    update();
+    mq.addEventListener("change", update);
+    window.addEventListener("resize", update, { passive: true });
+    return () => {
+      mq.removeEventListener("change", update);
+      window.removeEventListener("resize", update);
+    };
   }, []);
 
   // Detect unsupported WebGL or low-power narrow mobile devices early
@@ -239,8 +276,9 @@ export function HeroLaptopVisual(): JSX.Element {
     }, FLIP_OPEN_MS + 24);
   }, [setPhaseSync, shouldReduceMotion]);
 
-  // Phase 1: Tapping laptop starts rotating camera smoothly to straight-on front view
+  // Phase 1: Tapping laptop starts rotating camera smoothly to straight-on front view (desktop only)
   const openExpanded = useCallback(() => {
+    if (!isDesktopInteractive) return;
     if (phaseRef.current !== "idle") return;
     if (transitionTimerRef.current !== null) {
       window.clearTimeout(transitionTimerRef.current);
@@ -251,7 +289,7 @@ export function HeroLaptopVisual(): JSX.Element {
     if (shouldReduceMotion) {
       requestAnimationFrame(() => beginExpandFlip());
     }
-  }, [beginExpandFlip, setPhaseSync, shouldReduceMotion]);
+  }, [beginExpandFlip, isDesktopInteractive, setPhaseSync, shouldReduceMotion]);
 
   // Reverse cleanly from any phase ("aligning", "expanding", or "interactive")
   const closeExpanded = useCallback(() => {
@@ -543,6 +581,7 @@ export function HeroLaptopVisual(): JSX.Element {
             <Victus3DViewer
               phase={phase}
               isVisible={isHeroVisible}
+              allowInteraction={isDesktopInteractive}
               powerState={powerState}
               activeSection={activeSection}
               terminalInput={terminalInput}

@@ -34,6 +34,7 @@ export type InteractionPhase =
 interface Victus3DViewerProps {
   readonly phase: InteractionPhase;
   readonly isVisible: boolean;
+  readonly allowInteraction: boolean;
   readonly powerState: PowerState;
   readonly activeSection: ScreenSectionId;
   readonly terminalInput: string;
@@ -120,6 +121,7 @@ function createStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.Texture {
 export function Victus3DViewer({
   phase,
   isVisible,
+  allowInteraction,
   powerState,
   activeSection,
   terminalInput,
@@ -176,6 +178,7 @@ export function Victus3DViewer({
     isExpanded,
     isInteractive,
     isVisible,
+    allowInteraction,
     powerState,
     activeSection,
     terminalInput,
@@ -232,6 +235,7 @@ export function Victus3DViewer({
       isExpanded,
       isInteractive,
       isVisible,
+      allowInteraction,
       powerState,
       activeSection,
       terminalInput,
@@ -326,6 +330,7 @@ export function Victus3DViewer({
     }
   }, [
     activeSection,
+    allowInteraction,
     isExpanded,
     isInteractive,
     isVisible,
@@ -1027,6 +1032,10 @@ export function Victus3DViewer({
       raycaster.setFromCamera(pointerNdc, camera);
 
       if (stateRef.current.phase === "idle") {
+        // Mobile/touch devices stay 360° orbit-only with passive screen display
+        if (!stateRef.current.allowInteraction || e.pointerType !== "mouse") {
+          return;
+        }
         // Recursive hit test across the ENTIRE laptop (all 360° angles & parts!)
         if (raycaster.intersectObject(laptopGroup, true).length > 0) {
           lastTriggerMs = now;
@@ -1308,11 +1317,19 @@ export function Victus3DViewer({
   return (
     <div
       ref={mountRef}
-      role="button"
-      tabIndex={isExpanded ? -1 : 0}
-      aria-label="Interactive 3D HP Victus laptop — drag to rotate 360 degrees, click to interact"
+      role={allowInteraction ? "button" : "img"}
+      tabIndex={allowInteraction && !isExpanded ? 0 : -1}
+      aria-label={
+        allowInteraction
+          ? "Interactive 3D HP Victus laptop — drag to rotate 360 degrees, click to interact"
+          : "3D HP Victus laptop displaying Shriyansh Soni's portfolio — drag to rotate 360 degrees"
+      }
       onKeyDown={(event) => {
-        if (!isExpanded && (event.key === "Enter" || event.key === " ")) {
+        if (
+          allowInteraction &&
+          !isExpanded &&
+          (event.key === "Enter" || event.key === " ")
+        ) {
           event.preventDefault();
           callbacksRef.current.onActivate();
         }
