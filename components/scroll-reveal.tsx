@@ -96,8 +96,8 @@ export function ScrollReveal({
   className = "",
   delay = 0,
   variant = "fade-up",
-  threshold = 0.1,
-  rootMargin = "0px 0px -40px 0px",
+  threshold = 0.05,
+  rootMargin = "0px 0px 40px 0px",
 }: ScrollRevealProps): JSX.Element {
   const ref = useRef<HTMLDivElement>(null);
   const [isVisible, setIsVisible] = useState(false);
@@ -161,10 +161,10 @@ export function ScrollReveal({
       <div ref={ref} className={`overflow-hidden ${className}`}>
         <div
           style={{ transitionDelay: `${delay}ms` }}
-          className={`will-change-transform transition-all duration-[750ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none motion-reduce:translate-y-0 motion-reduce:opacity-100 ${
+          className={`will-change-transform transition-all duration-[650ms] ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none motion-reduce:translate-y-0 motion-reduce:opacity-100 ${
             isVisible
               ? "translate-y-0 opacity-100"
-              : "translate-y-7 opacity-0 sm:translate-y-9"
+              : "translate-y-5 opacity-0 sm:translate-y-6"
           }`}
         >
           {children}
@@ -178,8 +178,8 @@ export function ScrollReveal({
       <div
         ref={ref}
         style={{ transitionDelay: `${delay}ms` }}
-        className={`will-change-transform transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none motion-reduce:scale-100 motion-reduce:opacity-100 ${
-          isVisible ? "scale-100 opacity-100" : "scale-[0.98] opacity-0"
+        className={`will-change-transform transition-all duration-600 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none motion-reduce:scale-100 motion-reduce:opacity-100 ${
+          isVisible ? "scale-100 opacity-100" : "scale-[0.985] opacity-0"
         } ${className}`}
       >
         {children}
@@ -192,10 +192,10 @@ export function ScrollReveal({
     <div
       ref={ref}
       style={{ transitionDelay: `${delay}ms` }}
-      className={`will-change-transform transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none motion-reduce:translate-y-0 motion-reduce:opacity-100 ${
+      className={`will-change-transform transition-all duration-600 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none motion-reduce:translate-y-0 motion-reduce:opacity-100 ${
         isVisible
           ? "translate-y-0 opacity-100"
-          : "translate-y-6 opacity-0 sm:translate-y-7"
+          : "translate-y-4 opacity-0 sm:translate-y-5"
       } ${className}`}
     >
       {children}
@@ -211,8 +211,8 @@ export function ScrollRevealGroup({
   className = "",
   baseDelay = 0,
   step = 75,
-  threshold = 0.1,
-  rootMargin = "0px 0px -40px 0px",
+  threshold = 0.05,
+  rootMargin = "0px 0px 40px 0px",
 }: {
   readonly children: ReactNode;
   readonly className?: string;
@@ -221,7 +221,7 @@ export function ScrollRevealGroup({
   readonly threshold?: number;
   readonly rootMargin?: string;
 }): JSX.Element {
-  const ref = useRef<HTMLDivElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
   const [isTriggered, setIsTriggered] = useState(false);
   const reducedMotion = usePrefersReducedMotion();
 
@@ -236,14 +236,14 @@ export function ScrollRevealGroup({
       return;
     }
 
-    const element = ref.current;
-    if (!element) return;
+    const container = containerRef.current;
+    if (!container) return;
 
     const observer = new IntersectionObserver(
       ([entry]) => {
         if (entry.isIntersecting) {
           setIsTriggered(true);
-          observer.unobserve(element);
+          observer.unobserve(container);
         }
       },
       {
@@ -252,14 +252,20 @@ export function ScrollRevealGroup({
       }
     );
 
-    observer.observe(element);
+    observer.observe(container);
 
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+    };
   }, [reducedMotion, threshold, rootMargin]);
+
+  if (reducedMotion) {
+    return <div className={className}>{children}</div>;
+  }
 
   return (
     <StaggerContext.Provider value={{ isTriggered, baseDelay, step }}>
-      <div ref={ref} className={className}>
+      <div ref={containerRef} className={className}>
         {children}
       </div>
     </StaggerContext.Provider>
@@ -267,49 +273,30 @@ export function ScrollRevealGroup({
 }
 
 /**
- * Child item inside a ScrollRevealGroup that automatically calculates its staggered delay.
+ * Individual item inside a ScrollRevealGroup.
  */
 export function ScrollRevealGroupItem({
   children,
   index,
   className = "",
-  variant = "fade-up",
 }: {
   readonly children: ReactNode;
   readonly index: number;
   readonly className?: string;
-  readonly variant?: "fade-up" | "scale";
 }): JSX.Element {
   const context = useContext(StaggerContext);
-  const reducedMotion = usePrefersReducedMotion();
-
-  if (reducedMotion || !context) {
-    return <div className={className}>{children}</div>;
-  }
-
-  const calculatedDelay = context.baseDelay + index * context.step;
-  const isRevealed = context.isTriggered;
-
-  if (variant === "scale") {
-    return (
-      <div
-        style={{ transitionDelay: `${calculatedDelay}ms` }}
-        className={`will-change-transform transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none motion-reduce:scale-100 motion-reduce:opacity-100 ${
-          isRevealed ? "scale-100 opacity-100" : "scale-[0.98] opacity-0"
-        } ${className}`}
-      >
-        {children}
-      </div>
-    );
-  }
+  const isRevealed = context ? context.isTriggered : true;
+  const baseDelay = context ? context.baseDelay : 0;
+  const step = context ? context.step : 75;
+  const calculatedDelay = baseDelay + index * step;
 
   return (
     <div
       style={{ transitionDelay: `${calculatedDelay}ms` }}
-      className={`will-change-transform transition-all duration-700 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none motion-reduce:translate-y-0 motion-reduce:opacity-100 ${
+      className={`will-change-transform transition-all duration-600 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none motion-reduce:translate-y-0 motion-reduce:opacity-100 ${
         isRevealed
           ? "translate-y-0 opacity-100"
-          : "translate-y-6 opacity-0 sm:translate-y-7"
+          : "translate-y-3 opacity-0 sm:translate-y-4"
       } ${className}`}
     >
       {children}

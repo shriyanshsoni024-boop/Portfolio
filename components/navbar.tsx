@@ -119,18 +119,19 @@ export function Navbar(): JSX.Element {
           : "border-[#242424]/60 bg-[#0A0A0A]/80 backdrop-blur-sm"
       }`}
     >
-      <div className="mx-auto flex w-full max-w-7xl items-center justify-between px-5 py-3.5 sm:px-8 sm:py-5 lg:px-12">
+      <div className="mx-auto flex w-full max-w-7xl items-center justify-between px-5 py-3.5 sm:px-8 sm:py-4 lg:px-12">
         {/* Left: Brand / Logo */}
         <a
           href="#"
-          className="font-mono text-xs font-semibold uppercase tracking-[0.25em] text-[#F5F5F5] transition-colors duration-200 hover:text-[#8A8A8A] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#F5F5F5] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0A] sm:text-sm"
+          className="group flex items-center gap-2 font-mono text-xs font-semibold uppercase tracking-[0.25em] text-[#F5F5F5] transition-colors duration-200 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#F5F5F5] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0A0A0A] sm:text-sm"
           aria-label="Shriyansh — Return to top"
         >
-          SHRIYANSH
+          <span className="select-none font-mono text-[10px] text-[#242424] transition-colors duration-200 group-hover:text-[#8A8A8A]">+</span>
+          <span>SHRIYANSH</span>
         </a>
 
         {/* Desktop Navigation Links with Active Indicator */}
-        <div className="hidden items-center gap-8 md:flex lg:gap-10">
+        <div className="hidden items-center gap-7 md:flex lg:gap-9">
           {NAV_ITEMS.map((item) => {
             const isActive = activeSection === item.href;
             return (
@@ -144,12 +145,14 @@ export function Navbar(): JSX.Element {
                     : "text-[#8A8A8A] hover:text-[#F5F5F5]"
                 }`}
               >
-                {isActive && (
-                  <span
-                    aria-hidden="true"
-                    className="h-1 w-1 rounded-full bg-[#F5F5F5] transition-all duration-300 animate-pulse"
-                  />
-                )}
+                <span
+                  aria-hidden="true"
+                  className={`h-1 w-1 rounded-full transition-all duration-300 ${
+                    isActive
+                      ? "scale-100 bg-[#F5F5F5] opacity-100 animate-pulse"
+                      : "scale-50 bg-[#8A8A8A] opacity-0 group-hover:scale-75 group-hover:opacity-60"
+                  }`}
+                />
                 <span>{item.label}</span>
               </a>
             );

@@ -1,89 +1,52 @@
 @import "tailwindcss";
 
 :root {
-  --background: #0a0a0a;
-  --foreground: #f5f5f5;
-  --muted: #8a8a8a;
-  --border: #242424;
+  --background: #0c0c0c;
+  --foreground: #d7e2ea;
+  --surface: #141619;
+  --muted: #8b95a0;
+  --gradient-start: #646973;
+  --gradient-end: #bbccd7;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-kanit), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: var(--font-kanit), ui-sans-serif, system-ui, -apple-system, sans-serif;
 }
 
 html {
   color-scheme: dark;
   scroll-behavior: smooth;
+  background-color: #0c0c0c;
 }
 
 body {
-  background-color: #0a0a0a;
-  color: #f5f5f5;
-  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  overflow-x: hidden;
+  background-color: #0c0c0c;
+  color: #d7e2ea;
+  font-family: var(--font-kanit), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  overflow-x: clip;
 }
 
 ::selection {
-  background-color: #f5f5f5;
-  color: #0a0a0a;
+  background-color: #d7e2ea;
+  color: #0c0c0c;
 }
 
-/* Subtle Hero Entrance Keyframes */
-@keyframes heroEntrance {
-  from {
-    opacity: 0;
-    transform: translateY(14px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+/* Signature cool metallic display heading gradient */
+.text-gradient-steel {
+  background-image: linear-gradient(180deg, #bbccd7 0%, #646973 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
-@keyframes menuSlideDown {
-  from {
-    opacity: 0;
-    transform: translateY(-8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.animate-hero-eyebrow {
-  animation: heroEntrance 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.05s backwards;
-}
-
-.animate-hero-title {
-  animation: heroEntrance 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.15s backwards;
-}
-
-.animate-hero-divider {
-  animation: heroEntrance 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.25s backwards;
-}
-
-.animate-hero-subtitle {
-  animation: heroEntrance 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.35s backwards;
-}
-
-.animate-hero-description {
-  animation: heroEntrance 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.45s backwards;
-}
-
-.animate-hero-actions {
-  animation: heroEntrance 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.55s backwards;
-}
-
-.animate-hero-scroll {
-  animation: heroEntrance 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.7s backwards;
-}
-
-.animate-menu-slide {
-  animation: menuSlideDown 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+.text-gradient-steel-x {
+  background-image: linear-gradient(90deg, #646973 0%, #bbccd7 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 /* Reduced motion accessibility rule */
@@ -91,87 +54,12 @@ body {
   html {
     scroll-behavior: auto !important;
   }
-  *, ::before, ::after {
+
+  *,
+  ::before,
+  ::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
 }
-
-/* Custom cursor visibility rule (desktop fine-pointer only, disabled on reduced motion) */
-@media (hover: hover) and (pointer: fine) {
-  @media (prefers-reduced-motion: no-preference) {
-    html.has-custom-cursor,
-    html.has-custom-cursor body,
-    html.has-custom-cursor a,
-    html.has-custom-cursor button {
-      cursor: none;
-    }
-
-    html.has-custom-cursor input,
-    html.has-custom-cursor textarea,
-    html.has-custom-cursor [contenteditable] {
-      cursor: text !important;
-    }
-  }
-}
-
-/* Editorial Marquee Infinite Loop */
-@keyframes marqueeScroll {
-  from {
-    transform: translate3d(0, 0, 0);
-  }
-  to {
-    transform: translate3d(-50%, 0, 0);
-  }
-}
-
-.animate-marquee {
-  animation: marqueeScroll 42s linear infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .animate-marquee {
-    animation-play-state: paused !important;
-  }
-}
-
-/* Minimal Page Loader Progress Animation */
-@keyframes pageLoaderProgress {
-  from {
-    transform: scaleX(0);
-  }
-  to {
-    transform: scaleX(1);
-  }
-}
-
-/* Technical Schematic Radar Line Scan */
-@keyframes radarScan {
-  0% {
-    transform: translateY(-20px);
-    opacity: 0;
-  }
-  15% {
-    opacity: 0.5;
-  }
-  85% {
-    opacity: 0.5;
-  }
-  100% {
-    transform: translateY(140px);
-    opacity: 0;
-  }
-}
-
-.animate-radar-scan {
-  animation: radarScan 6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .animate-radar-scan {
-    animation: none !important;
-  }
-}
-
-
