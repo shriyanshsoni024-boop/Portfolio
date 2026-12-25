@@ -11,6 +11,9 @@ interface LiveProjectButtonProps {
   readonly className?: string;
 }
 
+export const PROJECT_PILL_BUTTON_CLASS =
+  "group inline-flex items-center justify-center gap-2 rounded-full border border-[#D7E2EA]/40 bg-transparent px-6 py-3 text-xs font-medium uppercase tracking-[0.16em] text-[#D7E2EA] transition-colors duration-300 hover:border-[#D7E2EA] hover:bg-[#D7E2EA] hover:text-[#0C0C0C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D7E2EA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0C0C0C] sm:px-7 sm:py-3.5 sm:text-sm";
+
 /**
  * Outline pill button for launching or inspecting individual project showcases.
  */
@@ -31,7 +34,7 @@ export function LiveProjectButton({
       whileHover={{ scale: 1.03 }}
       whileTap={{ scale: 0.97 }}
       transition={{ type: "spring", stiffness: 360, damping: 26 }}
-      className={`group inline-flex items-center justify-center gap-2 rounded-full border border-[#D7E2EA]/40 bg-transparent px-6 py-3 text-xs font-medium uppercase tracking-[0.16em] text-[#D7E2EA] transition-colors duration-300 hover:border-[#D7E2EA] hover:bg-[#D7E2EA] hover:text-[#0C0C0C] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D7E2EA] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0C0C0C] sm:px-7 sm:py-3.5 sm:text-sm ${className}`}
+      className={`${PROJECT_PILL_BUTTON_CLASS} ${className}`}
     >
       <span>{label}</span>
       <ArrowUpRight

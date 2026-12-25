@@ -21,6 +21,33 @@ export interface PortfolioProject {
   readonly repoUrl: string;
 }
 
+export interface ProjectOverviewItem {
+  readonly label: string;
+  readonly value: string;
+}
+
+export interface HardwareComponentItem {
+  readonly name: string;
+  readonly role: string;
+}
+
+export interface TeamPortfolioProject {
+  readonly index: string;
+  readonly status: string;
+  readonly category: string;
+  readonly projectTypeLabel: string;
+  readonly year: string;
+  readonly contributor: string;
+  readonly title: string;
+  readonly summary: string;
+  readonly stack: readonly string[];
+  readonly hardwareComponents: readonly HardwareComponentItem[];
+  readonly overview: readonly ProjectOverviewItem[];
+  readonly contributions: readonly string[];
+  readonly repoUrl: string;
+  readonly linkedinUrl: string;
+}
+
 export interface JourneyMilestone {
   readonly year: string;
   readonly phase: string;
@@ -133,6 +160,54 @@ export const SELECTED_PROJECTS: readonly PortfolioProject[] = [
     repoUrl: "https://github.com/shriyanshsoni024-boop/portfolio",
   },
 ] as const;
+
+export const WEATHER_PROJECT: TeamPortfolioProject = {
+  index: "02",
+  status: "Version 1.0",
+  category: "IoT & Embedded Systems",
+  projectTypeLabel: "Academic Team Project",
+  year: "2026",
+  contributor: "Shriyansh Soni",
+  title: "Smart Weather Monitoring & Analysis System",
+  summary:
+    "An ESP32-powered IoT system that monitors environmental conditions through four integrated sensors. A web dashboard refreshes every five seconds, displaying live measurements, historical trends and timestamped sensor data.",
+  stack: [
+    "ESP32",
+    "Embedded C++",
+    "Arduino IDE",
+    "HTML",
+    "CSS",
+    "JavaScript",
+    "HTTP",
+    "IoT",
+  ],
+  hardwareComponents: [
+    { name: "ESP32", role: "Microcontroller & Communication" },
+    { name: "DHT11", role: "Temperature & Humidity" },
+    { name: "BMP180", role: "Atmospheric Pressure & Altitude Estimation" },
+    { name: "Rain Sensor", role: "Rain Detection" },
+    { name: "MQ-135", role: "Air Quality Sensing" },
+  ],
+  overview: [
+    { label: "Project Type", value: "IoT & Embedded Systems" },
+    { label: "Status", value: "Version 1.0" },
+    { label: "Microcontroller", value: "ESP32" },
+    { label: "Sensors", value: "4 Integrated Sensors" },
+    { label: "Communication", value: "HTTP" },
+    { label: "Dashboard", value: "Real-time Visualization" },
+    { label: "My Role", value: "Hardware & Software Development" },
+    { label: "Year", value: "2026" },
+  ],
+  contributions: [
+    "Integrated DHT11, BMP180, MQ-135 and rain sensors.",
+    "Developed ESP32 embedded C++ programs.",
+    "Built the web-based monitoring dashboard.",
+    "Implemented HTTP communication.",
+    "Developed live readings, graphs and measurement history.",
+  ],
+  repoUrl: "https://github.com/shriyanshsoni024-boop/weather-monitoring-software",
+  linkedinUrl: "https://lnkd.in/p/g9awqCnN",
+} as const;
 
 export const JOURNEY_MILESTONES: readonly JourneyMilestone[] = [
   {
